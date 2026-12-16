@@ -10,12 +10,12 @@ ANVIKSHAKA-X automates naval mission planning through a multi-agent AI system. F
 
 ### Core Features
 
-- **Multi-Agent AI Pipeline** — Five agents collaborate to provide comprehensive mission analysis
-- **Hybrid AI Support** — Use Gemini (production) or Ollama (local/offline) with automatic fallback
-- **Risk Assessment** — Evaluates threats based on weather, duration, and operational factors
-- **Predictive Maintenance** — Machine learning-powered failure probability predictions
-- **Natural Language Interface** — Parse plain English commands into structured missions
-- **Glassmorphism UI** — Modern interface with smooth animations and responsive design
+- **Multi-Agent AI Pipeline** - Five agents collaborate to provide comprehensive mission analysis
+- **Hybrid AI Support** - Use Gemini (production) or Ollama (local/offline) with automatic fallback
+- **Risk Assessment** - Evaluates threats based on weather, duration, and operational factors
+- **Predictive Maintenance** - Machine learning-powered failure probability predictions
+- **Natural Language Interface** - Parse plain English commands into structured missions
+- **Glassmorphism UI** - Modern interface with smooth animations and responsive design
 
 ## Architecture
 
