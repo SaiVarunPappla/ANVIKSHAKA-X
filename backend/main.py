@@ -11,7 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from database import engine, Base, SessionLocal, enable_pgvector, DATABASE_URL
 from models import Mission, Asset
-from routers import mission, risk, maintenance, dashboard, chat, commander
+from routers import mission, risk, maintenance, dashboard, chat, commander, knowledge, tools
 from agents.base_agent import BaseAgent
 
 # Configure logging
@@ -57,6 +57,8 @@ app.include_router(maintenance.router)
 app.include_router(dashboard.router)
 app.include_router(chat.router)
 app.include_router(commander.router)
+app.include_router(knowledge.router)
+app.include_router(tools.router)
 
 @app.on_event("startup")
 async def startup_init():

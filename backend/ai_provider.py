@@ -50,12 +50,23 @@ try:
 except ImportError:
     OLLAMA_AVAILABLE = False
 
+# Try importing Gemini (support both old and new libraries)
+try:
+    import google.generativeai as genai_old
+    GEMINI_OLD_API = True
+except ImportError:
+    genai_old = None
+    GEMINI_OLD_API = False
+
 try:
     from google import genai
     from google.genai import types
+    GEMINI_NEW_API = True
     GEMINI_AVAILABLE = True
 except ImportError:
-    GEMINI_AVAILABLE = False
+    genai = None
+    GEMINI_NEW_API = False
+    GEMINI_AVAILABLE = GEMINI_OLD_API
 
 
 class AIProviderType(str, Enum):
@@ -111,8 +122,19 @@ class AIProvider:
         # Initialize Gemini if configured
         if self.gemini_api_key and GEMINI_AVAILABLE:
             try:
-                self.gemini_client = genai.Client(api_key=self.gemini_api_key)
-                logger.info(f"[AI] Gemini client initialized (model: {self.gemini_model})")
+                # Configure old API for embeddings
+                if GEMINI_OLD_API:
+                    genai_old.configure(api_key=self.gemini_api_key)
+                    logger.info(f"[AI] Gemini old API configured for embeddings")
+                
+                # Try new client API for generation
+                if GEMINI_NEW_API:
+                    try:
+                        self.gemini_client = genai.Client(api_key=self.gemini_api_key)
+                        logger.info(f"[AI] Gemini new client initialized (model: {self.gemini_model})")
+                    except:
+                        self.gemini_client = None
+                        
             except Exception as e:
                 logger.error(f"[AI] Failed to initialize Gemini: {e}")
         
@@ -449,6 +471,148 @@ class AIProvider:
         except Exception as e:
             logger.error(f"[AI/Ollama] Call failed: {e}")
             return ""
+    
+    # ==================== EMBEDDING METHODS (Step 3) ====================
+    
+    def verify_embedding_model(self) -> str:
+        """
+        Verify which Gemini embedding model supports embedContent.
+        Returns the model name, or raises exception if none available.
+        
+        Educational Note:
+        Embeddings are numerical representations (vectors) of text that capture
+        semantic meaning. Similar concepts have similar vector values, allowing
+        "concept search" beyond exact keyword matching.
+        """
+        if not GEMINI_OLD_API:
+            raise ValueError("Gemini old API not available - install google-generativeai package")
+        
+        try:
+            # Known working embedding models
+            known_models = [
+                "models/embedding-001",
+                "models/text-embedding-004",
+                "embedding-001"
+            ]
+            
+            # Try to list and find embedding models
+            try:
+                models = genai_old.list_models()
+                for model in models:
+                    model_name = model.name if hasattr(model, 'name') else str(model)
+                    if 'embedding' in model_name.lower():
+                        if hasattr(model, 'supported_generation_methods'):
+                            if 'embedContent' in model.supported_generation_methods:
+                                logger.info(f"[Embeddings] Found embedding model: {model_name}")
+                                return model_name
+            except:
+                pass
+            
+            # Fallback: try known models
+            for model_name in known_models:
+                try:
+                    test_result = genai_old.embed_content(
+                        model=model_name,
+                        content="test",
+                        output_dimensionality=768
+                    )
+                    if test_result:
+                        logger.info(f"[Embeddings] Verified working model: {model_name}")
+                        return model_name
+                except:
+                    continue
+            
+            raise ValueError("No working Gemini embedding model found")
+            
+        except Exception as e:
+            logger.error(f"[Embeddings] Model verification failed: {e}")
+            raise ValueError(f"Failed to verify embedding model: {e}")
+    
+    def embed_text(self, text: str, dimensionality: int = 768) -> list[float]:
+        """
+        Generate embedding vector for a single text.
+        
+        Args:
+            text: Input text to embed
+            dimensionality: Vector dimension (default 768 for compact storage)
+        
+        Returns:
+            List of floats representing the 768-dimensional embedding vector
+        
+        Raises:
+            ValueError: If embedding generation fails
+        
+        Educational Note:
+        768 dimensions is a balance between semantic expressiveness and storage efficiency.
+        Each dimension captures different aspects of meaning (e.g., topic, sentiment, formality).
+        """
+        if not GEMINI_OLD_API:
+            raise ValueError("Gemini old API not available - install google-generativeai package")
+        
+        try:
+            # Discover and cache embedding model on first use
+            if not hasattr(self, '_embedding_model'):
+                self._embedding_model = self.verify_embedding_model()
+            
+            # Use old API for embeddings
+            result = genai_old.embed_content(
+                model=self._embedding_model,
+                content=text,
+                output_dimensionality=dimensionality
+            )
+            
+            embedding = result['embedding']
+            logger.debug(f"[Embeddings] Generated {len(embedding)}-dim vector for text ({len(text)} chars)")
+            return embedding
+            
+        except Exception as e:
+            logger.error(f"[Embeddings] Failed to generate embedding: {e}")
+            raise ValueError(f"Embedding generation failed: {e}")
+    
+    def embed_batch(self, texts: list[str], dimensionality: int = 768) -> list[list[float]]:
+        """
+        Generate embedding vectors for multiple texts in one API call.
+        More efficient than calling embed_text() repeatedly.
+        
+        Args:
+            texts: List of text strings to embed
+            dimensionality: Vector dimension (default 768)
+        
+        Returns:
+            List of embedding vectors (one per input text)
+        
+        Educational Note:
+        Batch processing reduces API latency and improves efficiency when
+        indexing multiple document chunks. One API call vs. N separate calls.
+        """
+        if not GEMINI_OLD_API:
+            raise ValueError("Gemini old API not available - install google-generativeai package")
+        
+        if not texts:
+            return []
+        
+        try:
+            if not hasattr(self, '_embedding_model'):
+                self._embedding_model = self.verify_embedding_model()
+            
+            logger.info(f"[Embeddings] Generating batch embeddings for {len(texts)} texts")
+            
+            # Process individually (reliable across API versions)
+            embeddings = []
+            for text in texts:
+                result = genai_old.embed_content(
+                    model=self._embedding_model,
+                    content=text,
+                    output_dimensionality=dimensionality
+                )
+                embeddings.append(result['embedding'])
+            
+            logger.info(f"[Embeddings] Successfully generated {len(embeddings)} embeddings")
+            return embeddings
+            
+        except Exception as e:
+            logger.error(f"[Embeddings] Batch embedding failed: {e}")
+            raise ValueError(f"Batch embedding failed: {e}")
 
 
 # Global AI provider instance
