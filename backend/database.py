@@ -2,14 +2,19 @@
 database.py
 -----------
 SQLAlchemy engine, session factory, and Base declarative model.
-Uses SQLite for development (PostgreSQL is the production target).
+Uses Neon PostgreSQL in production, SQLite for local fallback.
+Automatically enables pgvector extension for RAG capabilities.
 """
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker, declarative_base
 import os
 import logging
 import re
+from dotenv import load_dotenv
+
+# Load environment variables from .env file
+load_dotenv()
 
 logger = logging.getLogger(__name__)
 
@@ -18,6 +23,11 @@ def get_database_url():
     """
     Select and sanitize database URL from environment variables.
     Priority: DATABASE_URL > POSTGRES_URL_NON_POOLING > POSTGRES_URL > sqlite default
+    
+    Handles Neon-specific connection parameters:
+    - Automatically converts postgres:// to postgresql://
+    - Strips channel_binding=require if it causes local driver issues
+    - Keeps sslmode=require for secure connections
     """
     # Try environment variables in priority order
     for env_var in ["DATABASE_URL", "POSTGRES_URL_NON_POOLING", "POSTGRES_URL"]:
@@ -30,7 +40,6 @@ def get_database_url():
         raw_value = raw_value.strip('"').strip("'")
         
         # Remove accidental "ENV_VAR_NAME=" prefix if present
-        # e.g., "DATABASE_URL=postgres://..." -> "postgres://..."
         if "=" in raw_value and raw_value.split("=")[0].isupper():
             raw_value = raw_value.split("=", 1)[1].strip()
         
@@ -41,19 +50,36 @@ def get_database_url():
             # Normalize postgres:// to postgresql:// for SQLAlchemy
             if raw_value.startswith("postgres://"):
                 raw_value = raw_value.replace("postgres://", "postgresql://", 1)
-                logger.info("[DATABASE] Normalized postgres:// to postgresql:// for SQLAlchemy")
+                logger.info("[DATABASE] Normalized postgres:// to postgresql://")
             
-            # Log scheme and masked connection info
+            # Handle Neon's channel_binding parameter
+            # Some local psycopg2 versions don't support channel_binding=require
+            # Strip it while keeping sslmode=require for security
+            if "channel_binding=require" in raw_value:
+                logger.info("[DATABASE] Detected channel_binding=require (Neon parameter)")
+                # Try to strip channel_binding for local compatibility
+                # but keep sslmode=require
+                raw_value_modified = raw_value.replace("&channel_binding=require", "")
+                raw_value_modified = raw_value_modified.replace("channel_binding=require&", "")
+                raw_value_modified = raw_value_modified.replace("?channel_binding=require", "?")
+                
+                if raw_value_modified != raw_value:
+                    logger.info("[DATABASE] Stripped channel_binding=require for local psycopg2 compatibility")
+                    raw_value = raw_value_modified
+            
+            # Log scheme and masked connection info (hide password)
             scheme = raw_value.split("://")[0]
-            has_query_params = "?" in raw_value
+            has_ssl = "sslmode=require" in raw_value
             
-            # Mask the host for security
+            # Mask credentials for security
             if "@" in raw_value:
-                masked = raw_value.split("@")[0] + "@***"
+                # Extract host part for logging
+                host_part = raw_value.split("@")[1].split("/")[0] if "@" in raw_value else "***"
+                masked = f"{scheme}://*****:*****@{host_part}/***"
             else:
                 masked = raw_value[:30] + "..."
                 
-            logger.info(f"[DATABASE] Scheme: {scheme}, Has query params: {has_query_params}")
+            logger.info(f"[DATABASE] Scheme: {scheme}, SSL enabled: {has_ssl}")
             logger.info(f"[DATABASE] Connection: {masked}")
             
             return raw_value
@@ -95,3 +121,24 @@ def get_db():
         yield db
     finally:
         db.close()
+
+
+def enable_pgvector():
+    """
+    Enable pgvector extension in PostgreSQL database.
+    Required for RAG (Retrieval-Augmented Generation) in Step 3.
+    Silently skips if using SQLite.
+    """
+    if not DATABASE_URL.startswith("postgresql"):
+        logger.debug("[DATABASE] Skipping pgvector (not using PostgreSQL)")
+        return False
+    
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector;"))
+            conn.commit()
+        logger.info("[DATABASE] ✓ pgvector extension enabled")
+        return True
+    except Exception as e:
+        logger.warning(f"[DATABASE] Could not enable pgvector: {e}")
+        return False

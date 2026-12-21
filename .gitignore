@@ -47,10 +47,13 @@ ml/data/*.csv
 *~
 .DS_Store
 
-# Environment variables
+# Environment variables (NEVER commit these!)
 .env
 .env.local
 .env.*.local
+backend/.env
+backend/.env.local
+backend/.env.*.local
 
 # Logs
 *.log

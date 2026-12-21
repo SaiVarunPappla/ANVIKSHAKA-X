@@ -9,7 +9,7 @@ from datetime import datetime
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from database import engine, Base, SessionLocal
+from database import engine, Base, SessionLocal, enable_pgvector, DATABASE_URL
 from models import Mission, Asset
 from routers import mission, risk, maintenance, dashboard, chat, commander
 from agents.base_agent import BaseAgent
@@ -85,6 +85,11 @@ async def startup_init():
         Base.metadata.create_all(bind=engine)
         logger.info("[Startup] Database tables created successfully")
         
+        # Enable pgvector for RAG (Step 3)
+        pgvector_enabled = enable_pgvector()
+        if pgvector_enabled:
+            logger.info("[Startup] pgvector extension ready for RAG")
+        
         # Only seed if explicitly enabled (avoid on serverless cold starts)
         if os.getenv("SEED_DATABASE", "false").lower() == "true":
             seed_database()
@@ -118,13 +123,41 @@ async def list_routes():
 
 @app.get("/api/health")
 async def health():
-    """Health check endpoint with database connectivity test."""
+    """Health check endpoint with comprehensive system status."""
     from sqlalchemy import text
+    import os
     
     health_status = {
         "status": "healthy", 
         "timestamp": datetime.utcnow().isoformat(),
     }
+    
+    # Test database connectivity
+    try:
+        db = SessionLocal()
+        db.execute(text("SELECT 1"))
+        db.close()
+        health_status["database"] = "connected"
+        health_status["database_type"] = "postgresql" if DATABASE_URL.startswith("postgresql") else "sqlite"
+    except Exception as e:
+        logger.error(f"[Health] Database check failed: {e}")
+        health_status["database"] = "error"
+        health_status["database_error"] = str(e)
+        health_status["status"] = "degraded"
+    
+    # Test pgvector extension
+    if DATABASE_URL.startswith("postgresql"):
+        try:
+            db = SessionLocal()
+            result = db.execute(text("SELECT extname FROM pg_extension WHERE extname = 'vector';"))
+            pgvector_enabled = result.fetchone() is not None
+            db.close()
+            health_status["pgvector_enabled"] = pgvector_enabled
+        except Exception as e:
+            logger.error(f"[Health] pgvector check failed: {e}")
+            health_status["pgvector_enabled"] = False
+    else:
+        health_status["pgvector_enabled"] = False
     
     # Test AI provider
     try:
@@ -134,7 +167,7 @@ async def health():
         health_status["ai_available"] = base_agent.is_ai_available()
         health_status["ai_model"] = ai_provider.get_selected_model() if hasattr(ai_provider, 'get_selected_model') else None
         
-        # Test actual AI call with tiny prompt
+        # Test actual AI call with tiny prompt (only for Gemini)
         if health_status["ai_available"] and health_status["ai_provider"] == "gemini":
             try:
                 logger.info("[Health] Testing Gemini with tiny prompt...")
@@ -147,10 +180,9 @@ async def health():
                     logger.warning(f"[Health] AI test returned empty response")
             except Exception as test_err:
                 health_status["ai_test"] = f"error: {type(test_err).__name__}"
-                health_status["ai_available"] = False  # Mark as unavailable on test failure
+                health_status["ai_available"] = False
                 logger.error(f"[Health] AI test call failed: {type(test_err).__name__}: {test_err}")
         elif health_status["ai_available"]:
-            # Ollama or other provider
             health_status["ai_test"] = "skipped (non-gemini provider)"
         else:
             health_status["ai_test"] = "unavailable"
@@ -162,18 +194,25 @@ async def health():
         health_status["ai_error"] = str(e)
         health_status["ai_test"] = f"error: {type(e).__name__}"
     
-    # Test database connectivity
+    # Test ML model
     try:
-        db = SessionLocal()
-        # SQLAlchemy 2.x requires text() wrapper for raw SQL
-        db.execute(text("SELECT 1"))
-        db.close()
-        health_status["database"] = "connected"
+        import sys
+        sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+        from ml.predict import predict_failure, _model
+        
+        # Try to load model
+        from ml.predict import _load_model
+        model = _load_model()
+        
+        health_status["ml_model_loaded"] = model is not None
+        if model is not None:
+            health_status["ml_model_type"] = type(model).__name__
+        else:
+            health_status["ml_model_type"] = "heuristic_fallback"
     except Exception as e:
-        logger.error(f"[Health] Database check failed: {e}")
-        health_status["database"] = "error"
-        health_status["database_error"] = str(e)
-        health_status["status"] = "degraded"
+        logger.error(f"[Health] ML model check failed: {e}")
+        health_status["ml_model_loaded"] = False
+        health_status["ml_model_error"] = str(e)
     
     return health_status
 

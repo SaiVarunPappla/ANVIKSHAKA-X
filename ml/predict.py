@@ -1,4 +1,4 @@
-"""
+﻿"""
 predict.py
 ----------
 Load the trained RandomForest model and expose a predict_failure()
@@ -11,18 +11,6 @@ import os
 import joblib
 import numpy as np
 import pandas as pd
-
-feature_df = pd.DataFrame([{
-    "battery_health": battery_health,
-    "operating_hours": operating_hours,
-    "mission_count": mission_count,
-    "temperature": temperature,
-    "humidity": humidity,
-    "vibration_level": vibration_level,
-    "pressure": pressure
-}])
-
-prob = model.predict_proba(feature_df)[0][1]
 
 # -------------------------------------------------------------------
 # Paths
@@ -76,20 +64,21 @@ def predict_failure(asset_dict: dict) -> float:
     """
     model = _load_model()
 
-    # Build feature vector with defaults
-    feature_vector = np.array([[
-        asset_dict.get("battery_health", 80),
-        asset_dict.get("operating_hours", 100),
-        asset_dict.get("mission_count", 10),
-        asset_dict.get("temperature", 30),
-        asset_dict.get("humidity", 55),
-        asset_dict.get("vibration_level", 3.0),
-        asset_dict.get("pressure", 1.0),
-    ]])
+    # Build feature DataFrame with proper column names (fixes sklearn warning)
+    feature_data = {
+        "battery_health": asset_dict.get("battery_health", 80),
+        "operating_hours": asset_dict.get("operating_hours", 100),
+        "mission_count": asset_dict.get("mission_count", 10),
+        "temperature": asset_dict.get("temperature", 30),
+        "humidity": asset_dict.get("humidity", 55),
+        "vibration_level": asset_dict.get("vibration_level", 3.0),
+        "pressure": asset_dict.get("pressure", 1.0),
+    }
+    feature_df = pd.DataFrame([feature_data], columns=FEATURES)
 
     if model is not None:
         try:
-            proba = model.predict_proba(feature_vector)[0]
+            proba = model.predict_proba(feature_df)[0]
             # Index 1 = failure class
             return float(proba[1]) if len(proba) > 1 else float(proba[0])
         except Exception as e:

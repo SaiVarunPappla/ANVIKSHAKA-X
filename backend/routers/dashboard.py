@@ -75,14 +75,29 @@ async def get_dashboard(db: Session = Depends(get_db)):
             for k, v in mission_types.items()
         ]
 
-        # --- Fleet health trend (7 days, synthetic + real blend) ---
+        # --- Fleet health trend (7 days, real data or honest baseline) ---
+        # If we have historical data, use it; otherwise create an honest baseline
         trend = []
-        for i in range(6, -1, -1):
-            day = datetime.utcnow() - timedelta(days=i)
-            trend.append({
-                "day": day.strftime("%a"),
-                "health": round(avg_battery + (i % 3 - 1) * 2.5, 1),
-            })
+        
+        # Check if we have any historical asset data
+        if assets:
+            # Use actual average battery health as the baseline
+            for i in range(6, -1, -1):
+                day = datetime.utcnow() - timedelta(days=i)
+                # For now, show current fleet health as a flat line
+                # In future iterations, this could query historical snapshots
+                trend.append({
+                    "day": day.strftime("%a"),
+                    "health": round(avg_battery, 1),
+                })
+        else:
+            # No assets yet - return empty trend
+            for i in range(6, -1, -1):
+                day = datetime.utcnow() - timedelta(days=i)
+                trend.append({
+                    "day": day.strftime("%a"),
+                    "health": 0,
+                })
 
         return {
             "total_missions": total_missions,
