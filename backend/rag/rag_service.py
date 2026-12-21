@@ -402,3 +402,132 @@ async def hybrid_search(
         'query': query,
         'total_results': len(results)
     }
+
+
+def hybrid_search_sync(
+    db: Session,
+    query: str,
+    top_k: int = 5
+) -> Dict:
+    """
+    Synchronous version of hybrid_search for use in synchronous contexts
+    (e.g., FastAPI SSE, LangGraph nodes).
+    
+    Args:
+        db: Database session
+        query: User query string
+        top_k: Number of results to return
+    
+    Returns:
+        Dict with 'results' (list of chunks) and 'search_mode' (hybrid or keyword_fallback)
+    
+    Educational Note:
+    This is a sync wrapper that directly calls the AI provider's sync methods
+    and SQLAlchemy's sync operations. Use this inside LangGraph nodes to avoid
+    asyncio.run() issues with FastAPI's event loop.
+    """
+    ai_provider = get_ai_provider()
+    
+    # Try to generate query embedding
+    try:
+        query_embedding = ai_provider.embed_text(query, dimensionality=768)
+        search_mode = "hybrid"
+    except Exception as e:
+        logger.warning(f"[Search] Embedding failed, falling back to keyword-only: {e}")
+        query_embedding = None
+        search_mode = "keyword_fallback"
+    
+    results = []
+    
+    if query_embedding:
+        # === HYBRID SEARCH: Vector + Keyword + RRF ===
+        
+        # Convert embedding list to string format for pgvector
+        embedding_str = '[' + ','.join(str(x) for x in query_embedding) + ']'
+        
+        # 1. Vector similarity search
+        vector_query = text(f"""
+            SELECT id, doc_name, section_title, content,
+                   1 - (embedding <=> '{embedding_str}'::vector) AS similarity,
+                   ROW_NUMBER() OVER (ORDER BY embedding <=> '{embedding_str}'::vector) AS rank
+            FROM knowledge_chunks
+            ORDER BY embedding <=> '{embedding_str}'::vector
+            LIMIT 20
+        """)
+        vector_results = db.execute(vector_query).fetchall()
+        
+        # 2. Keyword full-text search
+        keyword_query = text("""
+            SELECT id, doc_name, section_title, content,
+                   ts_rank(to_tsvector('english', content), query) AS rank_score,
+                   ROW_NUMBER() OVER (ORDER BY ts_rank(to_tsvector('english', content), query) DESC) AS rank
+            FROM knowledge_chunks, plainto_tsquery('english', :query) query
+            WHERE to_tsvector('english', content) @@ query
+            ORDER BY rank_score DESC
+            LIMIT 20
+        """)
+        keyword_results = db.execute(
+            keyword_query,
+            {'query': query}
+        ).fetchall()
+        
+        # 3. Apply Reciprocal Rank Fusion (RRF)
+        rrf_scores = {}
+        k = 60
+        
+        for row in vector_results:
+            chunk_id = row.id
+            rank = row.rank
+            rrf_scores[chunk_id] = rrf_scores.get(chunk_id, 0) + 1 / (k + rank)
+        
+        for row in keyword_results:
+            chunk_id = row.id
+            rank = row.rank
+            rrf_scores[chunk_id] = rrf_scores.get(chunk_id, 0) + 1 / (k + rank)
+        
+        # Sort by combined RRF score
+        sorted_ids = sorted(rrf_scores.keys(), key=lambda x: rrf_scores[x], reverse=True)
+        
+        # Fetch top-k chunks
+        for chunk_id in sorted_ids[:top_k]:
+            chunk = db.query(KnowledgeChunk).filter(KnowledgeChunk.id == chunk_id).first()
+            if chunk:
+                results.append({
+                    'doc_name': chunk.doc_name,
+                    'section_title': chunk.section_title,
+                    'content': chunk.content,
+                    'relevance_score': round(rrf_scores[chunk_id], 4)
+                })
+    
+    else:
+        # === KEYWORD-ONLY FALLBACK ===
+        keyword_query = text("""
+            SELECT id, doc_name, section_title, content,
+                   ts_rank(to_tsvector('english', content), query) AS relevance_score
+            FROM knowledge_chunks, plainto_tsquery('english', :query) query
+            WHERE to_tsvector('english', content) @@ query
+            ORDER BY relevance_score DESC
+            LIMIT :top_k
+        """)
+        keyword_results = db.execute(
+            keyword_query,
+            {'query': query, 'top_k': top_k}
+        ).fetchall()
+        
+        for row in keyword_results:
+            chunk = db.query(KnowledgeChunk).filter(KnowledgeChunk.id == row.id).first()
+            if chunk:
+                results.append({
+                    'doc_name': chunk.doc_name,
+                    'section_title': chunk.section_title,
+                    'content': chunk.content,
+                    'relevance_score': round(row.relevance_score, 4)
+                })
+    
+    return {
+        'results': results,
+        'search_mode': search_mode,
+        'query': query,
+        'total_results': len(results)
+    }
+

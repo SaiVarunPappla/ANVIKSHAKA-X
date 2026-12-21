@@ -13,7 +13,7 @@ This tool uses pure Python mathematics (no heavy GIS libraries like Shapely or G
 import logging
 import math
 from typing import List, Dict, Optional
-from pydantic import BaseModel, Field, validator
+from pydantic import BaseModel, Field, field_validator
 
 logger = logging.getLogger(__name__)
 
@@ -37,13 +37,15 @@ class Waypoint(BaseModel):
     latitude: float = Field(..., description="Latitude in degrees (-90 to 90)")
     longitude: float = Field(..., description="Longitude in degrees (-180 to 180)")
     
-    @validator('latitude')
+    @field_validator('latitude')
+    @classmethod
     def validate_latitude(cls, v):
         if not -90 <= v <= 90:
             raise ValueError(f"Latitude {v} out of valid range (-90 to 90)")
         return v
     
-    @validator('longitude')
+    @field_validator('longitude')
+    @classmethod
     def validate_longitude(cls, v):
         if not -180 <= v <= 180:
             raise ValueError(f"Longitude {v} out of valid range (-180 to 180)")

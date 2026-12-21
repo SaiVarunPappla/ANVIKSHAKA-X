@@ -95,6 +95,57 @@ def predict_failure(asset_dict: dict) -> float:
     return min(prob, 0.95)
 
 
+def predict_maintenance_all_assets():
+    """
+    Query all assets from database and predict maintenance needs.
+    
+    Returns:
+        List of dicts with asset info + maintenance prediction
+    
+    Educational Note:
+    This queries the PostgreSQL database directly and runs ML predictions
+    on REAL fleet asset data. Used by maintenance_analyst_node in the graph.
+    """
+    from database import get_db
+    from models import Asset
+    
+    db = next(get_db())
+    try:
+        assets = db.query(Asset).all()
+        
+        predictions = []
+        for asset in assets:
+            # Build feature dict
+            asset_dict = {
+                "battery_health": asset.battery_health or 80,
+                "operating_hours": asset.operating_hours or 100,
+                "mission_count": asset.mission_count or 10,
+                "temperature": 30,  # Defaults if not in DB schema
+                "humidity": 55,
+                "vibration_level": 3.0,
+                "pressure": 1.0
+            }
+            
+            # Predict
+            failure_prob = predict_failure(asset_dict)
+            needs_maintenance = failure_prob > 0.6
+            
+            predictions.append({
+                "asset_id": asset.asset_id,
+                "asset_type": asset.asset_type,
+                "asset_name": asset.asset_name,
+                "failure_probability": round(failure_prob, 3),
+                "needs_maintenance": needs_maintenance,
+                "battery_health": asset.battery_health,
+                "operating_hours": asset.operating_hours
+            })
+        
+        return predictions
+        
+    finally:
+        db.close()
+
+
 # -------------------------------------------------------------------
 # Quick CLI test
 # -------------------------------------------------------------------

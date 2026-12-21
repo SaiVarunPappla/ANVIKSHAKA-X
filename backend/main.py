@@ -11,7 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from database import engine, Base, SessionLocal, enable_pgvector, DATABASE_URL
 from models import Mission, Asset
-from routers import mission, risk, maintenance, dashboard, chat, commander, knowledge, tools
+from routers import mission, risk, maintenance, dashboard, chat, commander, knowledge, tools, mission_v2
 from agents.base_agent import BaseAgent
 
 # Configure logging
@@ -52,6 +52,7 @@ app.add_middleware(
 )
 
 app.include_router(mission.router)
+app.include_router(mission_v2.router, prefix="/api/v2/missions", tags=["Mission V2 (LangGraph)"])
 app.include_router(risk.router)
 app.include_router(maintenance.router)
 app.include_router(dashboard.router)
