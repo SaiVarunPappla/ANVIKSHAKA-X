@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { MapContainer, TileLayer, Marker, Polyline, useMapEvents, useMap } from 'react-leaflet';
+import { MapContainer, TileLayer, Marker, Polyline, Circle, useMapEvents, useMap } from 'react-leaflet';
 import { ReactFlow, Background, Controls } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import 'leaflet/dist/leaflet.css';
@@ -13,6 +13,7 @@ import { Badge } from '../components/ui/Badge';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '../components/ui/Tabs';
 import { TacticalDotGrid } from '../components/TacticalDotGrid';
 import { CommanderApprovalModal } from '../components/CommanderApprovalModal';
+import TacticalGraphNode from '../components/TacticalGraphNode';
 
 import { 
   getLiveMarineWeather, 
@@ -46,22 +47,34 @@ L.Icon.Default.mergeOptions({
 const DEFAULT_CENTER = [17.6868, 83.2185];
 const DEFAULT_ZOOM = 7;
 
-// Scenario Presets
+// Asset Safe Round-Trip Radius (NM to meters)
+const ASSET_SAFE_RADIUS = {
+  uav: 37.5 * 1852, // 37.5 NM = 69,450 meters
+  auv: 25 * 1852,   // 25 NM = 46,300 meters
+  torpedo: 15 * 1852 // 15 NM = 27,780 meters
+};
+
+// ReactFlow node types
+const nodeTypes = {
+  tactical: TacticalGraphNode
+};
+
+// Scenario Presets - moved into Bay of Bengal water
 const SCENARIOS = {
   coastal: {
     name: 'Coastal Patrol (~15 NM)',
     waypoints: [
-      { latitude: 17.6868, longitude: 83.2185 },
-      { latitude: 17.7500, longitude: 83.3000 },
-      { latitude: 17.8000, longitude: 83.2500 },
+      { latitude: 17.68, longitude: 83.32 },   // Start near coast
+      { latitude: 17.65, longitude: 83.48 },   // East into water
+      { latitude: 17.55, longitude: 83.42 },   // Southeast route
     ],
   },
   deepSea: {
     name: 'Deep Sea High-Risk (~160 NM)',
     waypoints: [
-      { latitude: 17.6868, longitude: 83.2185 },
-      { latitude: 18.5000, longitude: 84.5000 },
-      { latitude: 19.5000, longitude: 85.0000 },
+      { latitude: 17.68, longitude: 83.32 },   // Start near coast
+      { latitude: 17.50, longitude: 85.80 },   // Far east into deep water
+      { latitude: 18.20, longitude: 86.50 },   // Northeast deep water
     ],
   },
 };
@@ -144,13 +157,15 @@ export const MissionPlanner = () => {
           return;
         }
         
-        // Convert to ReactFlow format
+        // Convert to ReactFlow format with tactical type
         const nodes = data.nodes.map((node, idx) => ({
           id: node.id,
-          type: 'default',
+          type: 'tactical',
           data: { 
+            id: node.id,
             label: node.label || node.id,
-            status: 'idle'
+            status: 'IDLE',
+            elapsedMs: 0
           },
           position: { 
             x: (idx % 3) * 250, 
@@ -171,10 +186,10 @@ export const MissionPlanner = () => {
         setGraphNodes(nodes);
         setGraphEdges(edges);
         
-        // Initialize all nodes as idle
+        // Initialize all nodes as IDLE
         const initialStates = {};
         nodes.forEach(n => {
-          initialStates[n.id] = 'idle';
+          initialStates[n.id] = 'IDLE';
         });
         setNodeStates(initialStates);
         
@@ -263,7 +278,7 @@ export const MissionPlanner = () => {
     // Reset node states
     const resetStates = {};
     graphNodes.forEach(n => {
-      resetStates[n.id] = 'idle';
+      resetStates[n.id] = 'IDLE';
     });
     setNodeStates(resetStates);
     
@@ -283,11 +298,26 @@ export const MissionPlanner = () => {
       const cleanup = await streamMission(payload, (event) => {
         console.log('[SSE Event]:', event);
         
-        // Update node state
+        // Update node state - map backend status to TacticalGraphNode status
         if (event.current_node) {
+          let uiStatus = 'IDLE';
+          const backendStatus = event.status || 'running';
+          
+          if (backendStatus === 'running' || backendStatus === 'in_progress') {
+            uiStatus = 'RUNNING';
+          } else if (backendStatus === 'completed' || backendStatus === 'done') {
+            uiStatus = 'DONE';
+          } else if (backendStatus === 'awaiting_approval' || backendStatus === 'interrupt') {
+            uiStatus = 'AUTH_HOLD';
+          } else if (backendStatus === 'replan') {
+            uiStatus = 'REPLAN';
+          } else if (backendStatus === 'error' || backendStatus === 'failed') {
+            uiStatus = 'ERROR';
+          }
+          
           setNodeStates(prev => ({
             ...prev,
-            [event.current_node]: event.status || 'running'
+            [event.current_node]: uiStatus
           }));
         }
         
@@ -365,67 +395,19 @@ export const MissionPlanner = () => {
     }
   };
   
-  // ReactFlow node styling based on state
-  const getNodeStyle = (nodeId) => {
-    const state = nodeStates[nodeId] || 'idle';
-    
-    const styles = {
-      idle: { 
-        background: '#111D19', 
-        border: '2px solid #2B4A40',
-        color: '#E6F1EE',
-        padding: '10px 14px',
-        borderRadius: '6px'
-      },
-      running: { 
-        background: '#111D19', 
-        border: '2px solid #2DD4BF',
-        color: '#2DD4BF',
-        boxShadow: '0 0 16px rgba(45, 212, 191, 0.5)',
-        padding: '10px 14px',
-        borderRadius: '6px'
-      },
-      completed: { 
-        background: '#111D19', 
-        border: '2px solid #34D399',
-        color: '#34D399',
-        padding: '10px 14px',
-        borderRadius: '6px'
-      },
-      awaiting_approval: { 
-        background: '#111D19', 
-        border: '2px solid #F59E0B',
-        color: '#F59E0B',
-        animation: 'pulse 2s infinite',
-        padding: '10px 14px',
-        borderRadius: '6px'
-      },
-      replan: { 
-        background: '#111D19', 
-        border: '2px solid #F59E0B',
-        color: '#F59E0B',
-        padding: '10px 14px',
-        borderRadius: '6px'
-      },
-    };
-    
-    return styles[state] || styles.idle;
-  };
-  
   // Apply dynamic node styling and edge animation
   const styledNodes = graphNodes.map(node => ({
     ...node,
-    style: getNodeStyle(node.id),
     data: {
       ...node.data,
-      status: nodeStates[node.id] || 'idle'
+      status: nodeStates[node.id] || 'IDLE'
     }
   }));
   
   const styledEdges = graphEdges.map(edge => {
     const sourceState = nodeStates[edge.source];
     const targetState = nodeStates[edge.target];
-    const isActive = sourceState === 'running' || targetState === 'running';
+    const isActive = sourceState === 'RUNNING' || targetState === 'RUNNING';
     
     return {
       ...edge,
@@ -541,6 +523,21 @@ export const MissionPlanner = () => {
                   }}
                 />
               )}
+              
+              {/* Safe Round-Trip Radius Ring around Waypoint 1 */}
+              {waypoints.length > 0 && (
+                <Circle
+                  center={[waypoints[0].latitude, waypoints[0].longitude]}
+                  radius={ASSET_SAFE_RADIUS[assetType] || ASSET_SAFE_RADIUS.uav}
+                  pathOptions={{
+                    color: routeAnalysis?.reserve_rule_violated ? '#EF4444' : '#2DD4BF',
+                    weight: 2,
+                    opacity: 0.6,
+                    dashArray: '5, 5',
+                    fillOpacity: 0.1
+                  }}
+                />
+              )}
             </MapContainer>
           </CardContent>
         </Card>
@@ -616,7 +613,7 @@ export const MissionPlanner = () => {
         <Card>
           <CardContent className="py-4">
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
-              <div className="md:col-span-2">
+              <div>
                 <label className="text-xs text-text-muted block mb-1">Mission Type</label>
                 <Select 
                   value={missionType} 
@@ -694,6 +691,7 @@ export const MissionPlanner = () => {
               <ReactFlow
                 nodes={styledNodes}
                 edges={styledEdges}
+                nodeTypes={nodeTypes}
                 fitView
                 className="bg-tactical-surface"
               >

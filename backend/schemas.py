@@ -76,6 +76,12 @@ class MissionResponse(BaseModel):
 
    created_at: datetime
 
+   risk_score: Optional[float] = None
+
+   risk_category: Optional[str] = None
+
+   success_probability: Optional[float] = None
+
 
 
    model_config = {"from_attributes": True}

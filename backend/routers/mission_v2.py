@@ -326,8 +326,81 @@ async def stream_mission(request: MissionRunRequest):
                         yield f"data: {json.dumps({'event': 'interrupt_required', 'thread_id': thread_id, 'payload': state_update.get('interrupt_payload')})}\n\n"
                         break
             
-            # Final event
-            yield f"data: {json.dumps({'event': 'complete', 'thread_id': thread_id})}\n\n"
+            # Persist completed mission to database
+            final_state = None
+            try:
+                # Get final state from checkpointer
+                from langgraph.checkpoint.base import empty_checkpoint
+                final_state_tuple = workflow.get_state(config)
+                if final_state_tuple and hasattr(final_state_tuple, 'values'):
+                    final_state = final_state_tuple.values
+                elif isinstance(final_state_tuple, dict):
+                    final_state = final_state_tuple
+                
+                if final_state and not final_state.get("requires_approval"):
+                    # Mission completed without interrupt - save to DB
+                    from database import get_db
+                    from models import Mission, RiskAssessment
+                    
+                    db = next(get_db())
+                    try:
+                        # Create mission record
+                        mission_record = Mission(
+                            name=final_state.get("mission_name", "Streamed Mission"),
+                            mission_type=final_state.get("mission_type", "unknown"),
+                            duration_hours=int(final_state.get("duration_hours", 12)),
+                            threat_level=final_state.get("threat_level", "medium"),
+                            weather=final_state.get("marine_weather", {}).get("operational_rating", "unknown"),
+                            num_drones=final_state.get("requested_assets", {}).get("drone", 0),
+                            num_auvs=final_state.get("requested_assets", {}).get("auv", 0),
+                            num_torpedoes=final_state.get("requested_assets", {}).get("torpedo", 0),
+                            num_launchers=final_state.get("requested_assets", {}).get("launcher", 0),
+                            status="completed"
+                        )
+                        db.add(mission_record)
+                        db.flush()  # Get mission ID
+                        
+                        # Create risk assessment record
+                        risk_data = final_state.get("risk_assessment", {})
+                        
+                        # Helper to serialize datetime objects to strings
+                        def sanitize_for_json(obj):
+                            """Recursively convert datetime objects to ISO strings"""
+                            from datetime import datetime
+                            if isinstance(obj, datetime):
+                                return obj.isoformat()
+                            elif isinstance(obj, dict):
+                                return {k: sanitize_for_json(v) for k, v in obj.items()}
+                            elif isinstance(obj, list):
+                                return [sanitize_for_json(item) for item in obj]
+                            else:
+                                return obj
+                        
+                        risk_record = RiskAssessment(
+                            mission_id=mission_record.id,
+                            risk_score=risk_data.get("risk_score", 0.0),
+                            risk_category=risk_data.get("risk_level", "LOW"),
+                            success_probability=100.0 - risk_data.get("risk_score", 0.0),
+                            high_risk_zones=json.dumps(sanitize_for_json(risk_data.get("risk_factors", []))),
+                            route_suggestion=json.dumps(sanitize_for_json(final_state.get("route_analysis", {}))),
+                            agent_output_json=json.dumps(sanitize_for_json(final_state.get("supervisor_brief", {})))
+                        )
+                        db.add(risk_record)
+                        db.commit()
+                        
+                        logger.info(f"[API:MissionV2] Streamed mission persisted: ID={mission_record.id}")
+                        
+                        # Emit final event with mission_id
+                        yield f"data: {json.dumps({'event': 'complete', 'thread_id': thread_id, 'mission_id': mission_record.id})}\n\n"
+                    finally:
+                        db.close()
+                else:
+                    # Interrupt occurred or state unavailable
+                    yield f"data: {json.dumps({'event': 'complete', 'thread_id': thread_id})}\n\n"
+            except Exception as db_error:
+                logger.error(f"[API:MissionV2] Failed to persist streamed mission: {db_error}")
+                # Still emit complete event even if DB save fails
+                yield f"data: {json.dumps({'event': 'complete', 'thread_id': thread_id})}\n\n"
             
         except Exception as e:
             logger.error(f"[API:MissionV2] Stream error: {e}", exc_info=True)

@@ -14,6 +14,8 @@ import {
 import { Card, CardHeader, CardTitle, CardContent } from '../components/ui/Card';
 import { Badge } from '../components/ui/Badge';
 import { TacticalDotGrid } from '../components/TacticalDotGrid';
+import SpotlightCard from '../components/ui/SpotlightCard';
+import NumberTicker from '../components/ui/NumberTicker';
 import { 
   Activity, 
   Shield, 
@@ -80,92 +82,84 @@ export default function Dashboard() {
         {/* KPI Cards */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
           {/* Active Missions */}
-          <Card>
-            <CardContent className="py-4">
-              <div className="flex items-start justify-between">
-                <div className="flex-1">
-                  <p className="text-xs text-text-muted uppercase tracking-wider font-semibold mb-1">
-                    Active Missions
-                  </p>
-                  <p className="text-3xl font-bold text-text-primary font-mono tabular-nums">
-                    {data.active_missions || 0}
-                  </p>
-                  <p className="text-xs text-text-muted mt-1 font-mono">
-                    of {data.total_missions || 0} total operations
-                  </p>
-                </div>
-                <div className="flex items-center justify-center w-12 h-12 bg-tactical-structure border border-tactical-border rounded">
-                  <Activity className="w-6 h-6 text-tactical-sonar-teal" strokeWidth={1.75} />
-                </div>
+          <SpotlightCard className="p-5">
+            <div className="flex items-start justify-between">
+              <div className="flex-1">
+                <p className="text-xs text-gray-400 uppercase tracking-wider font-semibold mb-2 font-['Geist']">
+                  Active Missions
+                </p>
+                <p className="text-4xl font-bold text-white font-['Geist_Mono'] tabular-nums">
+                  <NumberTicker value={data.active_missions || 0} decimals={0} />
+                </p>
+                <p className="text-xs text-gray-500 mt-2 font-['Geist_Mono']">
+                  of <NumberTicker value={data.total_missions || 0} decimals={0} /> total operations
+                </p>
               </div>
-            </CardContent>
-          </Card>
+              <div className="flex items-center justify-center w-12 h-12 bg-[#1B3B31] border border-[#223830] rounded-md">
+                <Activity className="w-6 h-6 text-[#2DD4BF]" strokeWidth={1.75} />
+              </div>
+            </div>
+          </SpotlightCard>
           
           {/* Fleet Readiness */}
-          <Card>
-            <CardContent className="py-4">
-              <div className="flex items-start justify-between">
-                <div className="flex-1">
-                  <p className="text-xs text-text-muted uppercase tracking-wider font-semibold mb-1">
-                    Fleet Readiness
-                  </p>
-                  <p className="text-3xl font-bold text-text-primary font-mono tabular-nums">
-                    {data.fleet_health_pct?.toFixed(0) || 0}%
-                  </p>
-                  <p className="text-xs text-text-muted mt-1 font-mono">
-                    {data.total_assets || 0} assets deployed
-                  </p>
-                </div>
-                <div className="flex items-center justify-center w-12 h-12 bg-tactical-structure border border-tactical-border rounded">
-                  <Shield className="w-6 h-6 text-status-nominal" strokeWidth={1.75} />
-                </div>
+          <SpotlightCard className="p-5">
+            <div className="flex items-start justify-between">
+              <div className="flex-1">
+                <p className="text-xs text-gray-400 uppercase tracking-wider font-semibold mb-2 font-['Geist']">
+                  Fleet Readiness
+                </p>
+                <p className="text-4xl font-bold text-white font-['Geist_Mono'] tabular-nums">
+                  <NumberTicker value={data.fleet_health_pct || 0} decimals={0} suffix="%" />
+                </p>
+                <p className="text-xs text-gray-500 mt-2 font-['Geist_Mono']">
+                  <NumberTicker value={data.total_assets || 0} decimals={0} /> assets deployed
+                </p>
               </div>
-            </CardContent>
-          </Card>
+              <div className="flex items-center justify-center w-12 h-12 bg-[#1B3B31] border border-[#223830] rounded-md">
+                <Shield className="w-6 h-6 text-[#10B981]" strokeWidth={1.75} />
+              </div>
+            </div>
+          </SpotlightCard>
           
           {/* Average Battery */}
-          <Card>
-            <CardContent className="py-4">
-              <div className="flex items-start justify-between">
-                <div className="flex-1">
-                  <p className="text-xs text-text-muted uppercase tracking-wider font-semibold mb-1">
-                    Average Battery
-                  </p>
-                  <p className="text-3xl font-bold text-text-primary font-mono tabular-nums">
-                    {data.fleet_health_pct?.toFixed(0) || 0}%
-                  </p>
-                  <p className="text-xs text-text-muted mt-1 font-mono">
-                    Fleet power reserve
-                  </p>
-                </div>
-                <div className="flex items-center justify-center w-12 h-12 bg-tactical-structure border border-tactical-border rounded">
-                  <Battery className="w-6 h-6 text-status-nominal" strokeWidth={1.75} />
-                </div>
+          <SpotlightCard className="p-5">
+            <div className="flex items-start justify-between">
+              <div className="flex-1">
+                <p className="text-xs text-gray-400 uppercase tracking-wider font-semibold mb-2 font-['Geist']">
+                  Average Battery
+                </p>
+                <p className="text-4xl font-bold text-white font-['Geist_Mono'] tabular-nums">
+                  <NumberTicker value={data.fleet_health_pct || 0} decimals={0} suffix="%" />
+                </p>
+                <p className="text-xs text-gray-500 mt-2 font-['Geist_Mono']">
+                  Fleet power reserve
+                </p>
               </div>
-            </CardContent>
-          </Card>
+              <div className="flex items-center justify-center w-12 h-12 bg-[#1B3B31] border border-[#223830] rounded-md">
+                <Battery className="w-6 h-6 text-[#10B981]" strokeWidth={1.75} />
+              </div>
+            </div>
+          </SpotlightCard>
           
           {/* Critical Alerts */}
-          <Card>
-            <CardContent className="py-4">
-              <div className="flex items-start justify-between">
-                <div className="flex-1">
-                  <p className="text-xs text-text-muted uppercase tracking-wider font-semibold mb-1">
-                    Critical Alerts
-                  </p>
-                  <p className="text-3xl font-bold text-status-critical font-mono tabular-nums">
-                    {data.assets_needing_maintenance || 0}
-                  </p>
-                  <p className="text-xs text-text-muted mt-1 font-mono">
-                    Assets require service
-                  </p>
-                </div>
-                <div className="flex items-center justify-center w-12 h-12 bg-tactical-structure border border-tactical-border rounded">
-                  <Wrench className="w-6 h-6 text-status-critical" strokeWidth={1.75} />
-                </div>
+          <SpotlightCard className="p-5">
+            <div className="flex items-start justify-between">
+              <div className="flex-1">
+                <p className="text-xs text-gray-400 uppercase tracking-wider font-semibold mb-2 font-['Geist']">
+                  Critical Alerts
+                </p>
+                <p className="text-4xl font-bold text-[#EF4444] font-['Geist_Mono'] tabular-nums">
+                  <NumberTicker value={data.assets_needing_maintenance || 0} decimals={0} />
+                </p>
+                <p className="text-xs text-gray-500 mt-2 font-['Geist_Mono']">
+                  Assets require service
+                </p>
               </div>
-            </CardContent>
-          </Card>
+              <div className="flex items-center justify-center w-12 h-12 bg-[#1B3B31] border border-[#223830] rounded-md">
+                <Wrench className="w-6 h-6 text-[#EF4444]" strokeWidth={1.75} />
+              </div>
+            </div>
+          </SpotlightCard>
         </div>
         
         {/* Charts Row */}

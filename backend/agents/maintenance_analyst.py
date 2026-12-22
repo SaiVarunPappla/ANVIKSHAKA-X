@@ -11,10 +11,14 @@ from agents.base_agent import BaseAgent
 _PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 if _PROJECT_ROOT not in sys.path: sys.path.insert(0, _PROJECT_ROOT)
 
+# Try ml_engine first (Vercel deployment), fallback to ml/ (local dev)
 try:
-    from ml.predict import predict_failure
-except Exception:
-    predict_failure = None
+    from ml_engine.predict import predict_failure
+except ImportError:
+    try:
+        from ml.predict import predict_failure
+    except Exception:
+        predict_failure = None
 
 class MaintenanceAnalystAgent(BaseAgent):
     """Predicts failure probability per asset using the ML model."""

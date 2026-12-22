@@ -317,7 +317,10 @@ export const DoctrineVault = () => {
                       </div>
                       
                       <p className="text-sm text-text-primary leading-relaxed">
-                        {result.text || result.content}
+                        {(result.text || result.content)
+                          .replace(/^###\s+/gm, '')
+                          .replace(/^\*\*([^*]+)\*\*$/gm, '$1')
+                          .trim()}
                       </p>
                       
                       {result.metadata && (

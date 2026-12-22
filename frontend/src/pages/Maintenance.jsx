@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Card, CardHeader, CardTitle, CardContent } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { Badge } from '../components/ui/Badge';
@@ -23,46 +23,89 @@ import api from '../lib/api';
 export default function Maintenance() {
   const [assets, setAssets] = useState([]);
   const [predictions, setPredictions] = useState(null);
+  const [mergedData, setMergedData] = useState([]);
   const [loading, setLoading] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [assetClassFilter, setAssetClassFilter] = useState('all');
   const [riskFilter, setRiskFilter] = useState('all');
   
+  // Prevent React 18 StrictMode double-firing
+  const hasAutoScanned = useRef(false);
+  
   useEffect(() => {
-    loadAssets();
-    // Also auto-trigger predictions if assets exist
-    const autoScan = async () => {
-      try {
-        const response = await api.get('/assets');
-        if (response.data && response.data.length > 0) {
-          // Assets exist - run ML scan automatically
-          const predResponse = await api.post('/maintenance', { asset_ids: null });
-          setPredictions(predResponse.data || []);
-        }
-      } catch (err) {
-        console.error('Auto-scan failed:', err);
-      }
-    };
-    autoScan();
+    if (!hasAutoScanned.current) {
+      hasAutoScanned.current = true;
+      loadAssetsAndScan();
+    }
   }, []);
   
-  const loadAssets = async () => {
+  const loadAssetsAndScan = async () => {
     setLoading(true);
     try {
-      const response = await api.get('/assets');
-      setAssets(response.data || []);
+      // Load fleet assets
+      const assetsResponse = await api.get('/assets');
+      const assetsList = assetsResponse.data || [];
+      setAssets(assetsList);
+      
+      // Run ML scan if assets exist
+      if (assetsList.length > 0) {
+        setScanning(true);
+        const predResponse = await api.post('/maintenance', { asset_ids: null });
+        const predictionsList = predResponse.data || [];
+        setPredictions(predictionsList);
+        
+        // Merge predictions with assets
+        const merged = predictionsList.map(pred => {
+          // Find matching asset by asset_id or asset_name
+          const matchedAsset = assetsList.find(
+            a => a.asset_id === pred.asset_id || 
+                 a.asset_name === pred.asset_name ||
+                 a.id === pred.asset_id
+          );
+          
+          return {
+            ...pred,
+            battery_health: matchedAsset?.battery_health ?? pred.battery_health ?? 0,
+            operating_hours: matchedAsset?.operating_hours ?? pred.operating_hours ?? 0,
+            mission_count: matchedAsset?.mission_count ?? pred.mission_count ?? 0
+          };
+        });
+        
+        setMergedData(merged);
+        setScanning(false);
+      }
     } catch (err) {
-      console.error('Failed to load assets:', err);
+      console.error('Failed to load assets or scan:', err);
     } finally {
       setLoading(false);
+      setScanning(false);
     }
   };
   
   const runFleetScan = async () => {
     setScanning(true);
     try {
-      const response = await api.post('/maintenance', { asset_ids: null });
-      setPredictions(response.data || []);
+      const predResponse = await api.post('/maintenance', { asset_ids: null });
+      const predictionsList = predResponse.data || [];
+      setPredictions(predictionsList);
+      
+      // Merge with existing assets
+      const merged = predictionsList.map(pred => {
+        const matchedAsset = assets.find(
+          a => a.asset_id === pred.asset_id || 
+               a.asset_name === pred.asset_name ||
+               a.id === pred.asset_id
+        );
+        
+        return {
+          ...pred,
+          battery_health: matchedAsset?.battery_health ?? pred.battery_health ?? 0,
+          operating_hours: matchedAsset?.operating_hours ?? pred.operating_hours ?? 0,
+          mission_count: matchedAsset?.mission_count ?? pred.mission_count ?? 0
+        };
+      });
+      
+      setMergedData(merged);
     } catch (err) {
       console.error('Fleet scan failed:', err);
       alert('Fleet scan failed: ' + err.message);
@@ -91,12 +134,12 @@ export default function Maintenance() {
     return 'Continue normal operations';
   };
   
-  // Filter predictions
-  const filteredPredictions = predictions?.filter(pred => {
+  // Filter merged data
+  const filteredPredictions = mergedData.filter(pred => {
     if (assetClassFilter !== 'all' && pred.asset_type !== assetClassFilter) return false;
     if (riskFilter !== 'all' && pred.risk_level !== riskFilter) return false;
     return true;
-  }) || [];
+  });
   
   return (
     <div className="flex-1 flex flex-col gap-4 p-4 relative overflow-hidden">
@@ -129,7 +172,7 @@ export default function Maintenance() {
         </Card>
         
         {/* Filters & Stats */}
-        {predictions && (
+        {mergedData.length > 0 && (
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
             {/* Total Assets */}
             <Card>
@@ -140,7 +183,7 @@ export default function Maintenance() {
                       Total Assets
                     </p>
                     <p className="text-2xl font-bold text-text-primary font-mono tabular-nums">
-                      {predictions.length}
+                      {mergedData.length}
                     </p>
                   </div>
                   <Target className="w-8 h-8 text-tactical-sonar-teal" strokeWidth={1.75} />
@@ -157,7 +200,7 @@ export default function Maintenance() {
                       Healthy
                     </p>
                     <p className="text-2xl font-bold text-status-nominal font-mono tabular-nums">
-                      {predictions.filter(p => p.risk_level === 'low').length}
+                      {mergedData.filter(p => p.risk_level === 'low').length}
                     </p>
                   </div>
                   <Battery className="w-8 h-8 text-status-nominal" strokeWidth={1.75} />
@@ -174,7 +217,7 @@ export default function Maintenance() {
                       High Risk
                     </p>
                     <p className="text-2xl font-bold text-status-caution font-mono tabular-nums">
-                      {predictions.filter(p => p.risk_level === 'high').length}
+                      {mergedData.filter(p => p.risk_level === 'high').length}
                     </p>
                   </div>
                   <AlertTriangle className="w-8 h-8 text-status-caution" strokeWidth={1.75} />
@@ -191,7 +234,7 @@ export default function Maintenance() {
                       Critical
                     </p>
                     <p className="text-2xl font-bold text-status-critical font-mono tabular-nums">
-                      {predictions.filter(p => p.risk_level === 'critical').length}
+                      {mergedData.filter(p => p.risk_level === 'critical').length}
                     </p>
                   </div>
                   <Wrench className="w-8 h-8 text-status-critical" strokeWidth={1.75} />
@@ -294,6 +337,14 @@ export default function Maintenance() {
                   <tbody>
                     {filteredPredictions.map((pred, idx) => {
                       const failurePercent = (pred.failure_probability * 100).toFixed(1);
+                      const batteryHealth = pred.battery_health || 0;
+                      
+                      // Semantic colors: >= 70% green, 40-69% amber, < 40% red
+                      const getBatteryColor = (health) => {
+                        if (health >= 70) return 'bg-[#34D399]';
+                        if (health >= 40) return 'bg-[#F59E0B]';
+                        return 'bg-[#EF4444]';
+                      };
                       
                       return (
                         <tr 
@@ -312,16 +363,12 @@ export default function Maintenance() {
                             <div className="flex items-center gap-2">
                               <div className="w-24 h-2 bg-tactical-structure rounded-full overflow-hidden">
                                 <div
-                                  className={`h-full rounded-full ${
-                                    pred.battery_health >= 80 ? 'bg-status-nominal' :
-                                    pred.battery_health >= 50 ? 'bg-status-caution' :
-                                    'bg-status-critical'
-                                  }`}
-                                  style={{ width: `${pred.battery_health}%` }}
+                                  className={`h-full rounded-full ${getBatteryColor(batteryHealth)}`}
+                                  style={{ width: `${batteryHealth}%` }}
                                 />
                               </div>
                               <span className="text-xs font-mono tabular-nums text-text-secondary">
-                                {pred.battery_health?.toFixed(0)}%
+                                {batteryHealth.toFixed(0)}%
                               </span>
                             </div>
                           </td>

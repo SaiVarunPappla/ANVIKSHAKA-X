@@ -1,15 +1,46 @@
 import React, { useState, useEffect } from 'react';
-import { Activity, Database, Cpu, AlertCircle } from 'lucide-react';
+import { useLocation } from 'react-router-dom';
+import { Search, Database, Cpu, Radio } from 'lucide-react';
 import { getHealth } from '../../lib/api';
 import { Badge } from '../ui/Badge';
+import CommandPalette from '../ui/CommandPalette';
+
+const pageTitles = {
+  '/': 'Command Center',
+  '/dashboard': 'Command Dashboard',
+  '/fleet': 'Fleet & ML Maintenance',
+  '/doctrine': 'Doctrine Vault',
+  '/analytics': 'Analytics & Intel',
+  '/chat': 'Tactical Chat'
+};
 
 /**
- * Top Live System Telemetry Bar
- * Wired directly to GET /api/health showing live status dots
+ * Top Navigation with Live System Telemetry + Command Palette
+ * Wired directly to GET /api/health + Ctrl+K Command Palette
  */
 export const Navbar = () => {
+  const location = useLocation();
+  const title = pageTitles[location.pathname] || 'ANVIKSHAKA-X';
+  const [time, setTime] = useState(new Date());
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const [health, setHealth] = useState(null);
   const [loading, setLoading] = useState(true);
+  
+  useEffect(() => {
+    const timer = setInterval(() => setTime(new Date()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
+        e.preventDefault();
+        setPaletteOpen(true);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
   
   useEffect(() => {
     const fetchHealth = async () => {
@@ -30,62 +61,68 @@ export const Navbar = () => {
   }, []);
   
   return (
-    <nav className="h-16 bg-tactical-panel border-b border-tactical-border flex items-center justify-between px-6">
-      <div className="flex items-center gap-3">
-        <Activity className="w-6 h-6 text-tactical-sonar-teal" strokeWidth={1.75} />
-        <h1 className="text-xl font-semibold text-text-primary">ANVIKSHAKA-X</h1>
-        <span className="text-xs text-text-muted font-mono">Mission Intelligence Platform</span>
-      </div>
-      
-      {/* Live System Telemetry */}
-      <div className="flex items-center gap-6">
-        {loading ? (
-          <span className="text-text-muted text-sm font-mono">Loading system status...</span>
-        ) : health ? (
-          <>
-            {/* Database + pgvector Status */}
-            <div className="flex items-center gap-2">
-              <Database className="w-4 h-4 text-text-secondary" strokeWidth={1.75} />
-              <Badge variant={
-                health.database === 'connected' && health.pgvector_enabled 
-                  ? 'nominal' 
-                  : health.database === 'connected' 
-                    ? 'caution' 
-                    : 'critical'
-              }>
-                {health.database === 'connected' && health.pgvector_enabled 
-                  ? 'NEON PGVECTOR: ONLINE' 
-                  : health.database === 'connected' 
-                    ? 'DB ONLINE (NO PGVECTOR)' 
-                    : 'DB OFFLINE'}
-              </Badge>
+    <>
+      <nav className="h-16 bg-tactical-panel border-b border-tactical-border flex items-center justify-between px-6">
+        {/* Title */}
+        <div className="flex-1">
+          <h2 className="text-lg font-bold text-text-primary tracking-tight">
+            {title}
+          </h2>
+        </div>
+        
+        {/* Center: Telemetry Badges + Command Palette Trigger */}
+        <div className="flex items-center gap-3">
+          {/* Telemetry Status Badges */}
+          {!loading && health && (
+            <div className="flex items-center gap-2 px-3 py-1.5 bg-tactical-canvas border border-tactical-border rounded-md">
+              <div className="flex items-center gap-1.5">
+                <Database className="w-3.5 h-3.5 text-tactical-sonar-teal" />
+                <span className={`w-1.5 h-1.5 rounded-full ${
+                  health.database === 'connected' && health.pgvector_enabled 
+                    ? 'bg-tactical-sonar-teal' 
+                    : 'bg-gray-600'
+                }`} />
+                <span className="text-[10px] font-mono text-text-muted">NEON</span>
+              </div>
+              <div className="w-px h-3 bg-tactical-border" />
+              <div className="flex items-center gap-1.5">
+                <Cpu className="w-3.5 h-3.5 text-tactical-sonar-teal" />
+                <span className={`w-1.5 h-1.5 rounded-full ${
+                  health.ai_available ? 'bg-tactical-sonar-teal' : 'bg-gray-600'
+                }`} />
+                <span className="text-[10px] font-mono text-text-muted">GEMINI</span>
+              </div>
+              <div className="w-px h-3 bg-tactical-border" />
+              <div className="flex items-center gap-1.5">
+                <Radio className="w-3.5 h-3.5 text-tactical-sonar-teal" />
+                <span className={`w-1.5 h-1.5 rounded-full ${
+                  health.ml_model_loaded ? 'bg-tactical-sonar-teal' : 'bg-gray-600'
+                }`} />
+                <span className="text-[10px] font-mono text-text-muted">RF ML</span>
+              </div>
             </div>
-            
-            {/* AI Provider Status */}
-            <div className="flex items-center gap-2">
-              <Cpu className="w-4 h-4 text-text-secondary" strokeWidth={1.75} />
-              <Badge variant={health.ai_available ? 'nominal' : 'critical'}>
-                {health.ai_available 
-                  ? `${(health.ai_model || health.ai_provider || 'AI').toUpperCase()}: READY`
-                  : 'AI OFFLINE'}
-              </Badge>
-            </div>
-            
-            {/* ML Model Status */}
-            <div className="flex items-center gap-2">
-              <Activity className="w-4 h-4 text-text-secondary" strokeWidth={1.75} />
-              <Badge variant={health.ml_model_loaded ? 'nominal' : 'caution'}>
-                {health.ml_model_loaded ? 'RF ML: ACTIVE' : 'ML: FALLBACK'}
-              </Badge>
-            </div>
-          </>
-        ) : (
-          <div className="flex items-center gap-2 text-status-critical">
-            <AlertCircle className="w-4 h-4" strokeWidth={1.75} />
-            <span className="text-sm font-mono">System Offline</span>
-          </div>
-        )}
-      </div>
-    </nav>
+          )}
+
+          {/* Command Palette Trigger */}
+          <button
+            onClick={() => setPaletteOpen(true)}
+            className="flex items-center gap-2 px-3 py-1.5 bg-tactical-canvas border border-tactical-border rounded-md hover:bg-tactical-panel hover:border-tactical-sonar-teal/30 transition-colors group"
+          >
+            <Search className="w-3.5 h-3.5 text-text-muted group-hover:text-tactical-sonar-teal" />
+            <span className="text-xs font-mono text-text-muted group-hover:text-tactical-sonar-teal">Ctrl+K</span>
+          </button>
+        </div>
+        
+        {/* Clock */}
+        <div className="flex-1 text-right">
+          <p className="text-sm font-mono font-bold text-tactical-sonar-teal tabular-nums">
+            {time.toLocaleTimeString('en-GB')}
+          </p>
+          <p className="text-[10px] font-mono text-text-muted tracking-wider">UTC</p>
+        </div>
+      </nav>
+
+      <CommandPalette isOpen={paletteOpen} onClose={() => setPaletteOpen(false)} />
+    </>
   );
 };

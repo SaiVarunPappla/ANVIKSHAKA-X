@@ -213,10 +213,12 @@ async def health(test_ai: bool = False):
     try:
         import sys
         sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
-        from ml.predict import predict_failure, _model
+        try:
+            from ml_engine.predict import predict_failure, _model, _load_model
+        except ImportError:
+            from ml.predict import predict_failure, _model, _load_model
         
         # Try to load model
-        from ml.predict import _load_model
         model = _load_model()
         
         health_status["ml_model_loaded"] = model is not None

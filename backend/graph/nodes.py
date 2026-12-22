@@ -321,21 +321,25 @@ def maintenance_analyst_node(state: MissionGraphState) -> Dict[str, Any]:
     }
     
     try:
-        # Try importing ML prediction module
+        # Try importing ML prediction module (ml_engine first for Vercel, fallback to ml/)
+        predictions = []
         try:
-            from ml.predict import predict_maintenance_all_assets
-            # Run predictions on all assets in DB
+            from ml_engine.predict import predict_maintenance_all_assets
             predictions = predict_maintenance_all_assets()
-        except (ImportError, ModuleNotFoundError):
-            # ML module not available - generate mock predictions for testing
-            logger.warning("[Node:MaintenanceAnalyst] ML module not available, using mock predictions")
-            predictions = [
-                {"asset_id": f"UAV-{i:03d}", "asset_type": "drone", "needs_maintenance": False, "confidence": 0.95}
-                for i in range(1, 11)
-            ] + [
-                {"asset_id": f"AUV-{i:03d}", "asset_type": "auv", "needs_maintenance": False, "confidence": 0.90}
-                for i in range(1, 6)
-            ]
+        except ImportError:
+            try:
+                from ml.predict import predict_maintenance_all_assets
+                predictions = predict_maintenance_all_assets()
+            except (ImportError, ModuleNotFoundError) as e:
+                # ML module not available - generate mock predictions for testing
+                logger.warning("[Node:MaintenanceAnalyst] ML module not available, using mock predictions")
+                predictions = [
+                    {"asset_id": f"UAV-{i:03d}", "asset_type": "drone", "needs_maintenance": False, "confidence": 0.95}
+                    for i in range(1, 11)
+                ] + [
+                    {"asset_id": f"AUV-{i:03d}", "asset_type": "auv", "needs_maintenance": False, "confidence": 0.90}
+                    for i in range(1, 6)
+                ]
         
         # Count critical assets
         critical_count = sum(1 for p in predictions if p["needs_maintenance"])

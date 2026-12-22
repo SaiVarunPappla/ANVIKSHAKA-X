@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import { Card, CardHeader, CardTitle, CardContent } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
@@ -186,9 +188,34 @@ export default function Chat() {
                       ? 'bg-tactical-structure border-tactical-sonar-teal'
                       : 'bg-tactical-surface border-tactical-border'
                   }`}>
-                    <p className="text-sm text-text-primary leading-relaxed whitespace-pre-wrap">
-                      {msg.text}
-                    </p>
+                    {msg.role === 'user' ? (
+                      <p className="text-sm text-text-primary leading-relaxed whitespace-pre-wrap">
+                        {msg.text}
+                      </p>
+                    ) : (
+                      <div className="text-sm text-text-primary leading-relaxed prose prose-invert prose-sm max-w-none">
+                        <ReactMarkdown
+                          remarkPlugins={[remarkGfm]}
+                          components={{
+                            p: ({node, ...props}) => <p className="mb-2 last:mb-0" {...props} />,
+                            ul: ({node, ...props}) => <ul className="list-disc list-inside mb-2 space-y-1" {...props} />,
+                            ol: ({node, ...props}) => <ol className="list-decimal list-inside mb-2 space-y-1" {...props} />,
+                            li: ({node, ...props}) => <li className="text-text-primary" {...props} />,
+                            strong: ({node, ...props}) => <strong className="font-bold text-text-primary" {...props} />,
+                            em: ({node, ...props}) => <em className="italic text-text-primary" {...props} />,
+                            code: ({node, inline, ...props}) => 
+                              inline 
+                                ? <code className="px-1 py-0.5 bg-tactical-structure rounded text-tactical-sonar-teal font-mono text-xs" {...props} />
+                                : <code className="block p-2 bg-tactical-structure rounded font-mono text-xs overflow-x-auto" {...props} />,
+                            h1: ({node, ...props}) => <h1 className="text-lg font-bold mb-2 text-tactical-sonar-teal" {...props} />,
+                            h2: ({node, ...props}) => <h2 className="text-base font-bold mb-2 text-tactical-sonar-teal" {...props} />,
+                            h3: ({node, ...props}) => <h3 className="text-sm font-bold mb-1 text-tactical-sonar-teal" {...props} />
+                          }}
+                        >
+                          {msg.text}
+                        </ReactMarkdown>
+                      </div>
+                    )}
                   </div>
                 </div>
               ))}
