@@ -424,17 +424,17 @@ def risk_critic_node(state: MissionGraphState) -> Dict[str, Any]:
                 risk_score += 10
                 risk_factors.append(f"MARGINAL WEATHER: {rating}")
         
-        # Factor 2: Battery reserve violation (0-35 points)
+        # Factor 2: Battery reserve violation (0-45 points)
         if route_analysis:
             reserve_pct = route_analysis.get("battery_reserve_pct", 50)
             reserve_violated = route_analysis.get("reserve_rule_violated", False)
             
             if reserve_violated:
                 if reserve_pct < 0:
-                    risk_score += 35  # Impossible mission
+                    risk_score += 45  # Impossible mission - MUST trigger HITL approval gate
                     risk_factors.append(f"MISSION IMPOSSIBLE: Battery negative ({reserve_pct}%)")
                 elif reserve_pct < 10:
-                    risk_score += 30  # Critical battery
+                    risk_score += 35  # Critical battery
                     risk_factors.append(f"CRITICAL BATTERY: Reserve only {reserve_pct}%")
                 else:
                     risk_score += 25  # Battery violation

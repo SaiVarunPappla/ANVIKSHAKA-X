@@ -1,152 +1,363 @@
-import { useState } from 'react'
-import { motion } from 'framer-motion'
-import { Wrench, RefreshCw, Zap, AlertTriangle, CheckCircle2 } from 'lucide-react'
-import api from '../lib/api.js'
-import MaintenanceTable from '../components/MaintenanceTable'
-import GlassCard from '../components/bits/GlassCard'
+import React, { useState, useEffect } from 'react';
+import { Card, CardHeader, CardTitle, CardContent } from '../components/ui/Card';
+import { Button } from '../components/ui/Button';
+import { Badge } from '../components/ui/Badge';
+import { Select } from '../components/ui/Select';
+import { TacticalDotGrid } from '../components/TacticalDotGrid';
+import { 
+  Wrench, 
+  RefreshCw, 
+  Zap, 
+  AlertTriangle, 
+  Battery, 
+  Clock, 
+  Target 
+} from 'lucide-react';
+import api from '../lib/api';
 
-// Animation variants
-const containerVariants = {
-  hidden: { opacity: 0 },
-  visible: {
-    opacity: 1,
-    transition: {
-      staggerChildren: 0.1,
-      delayChildren: 0.1
-    }
-  }
-}
-
-const itemVariants = {
-  hidden: { opacity: 0, y: 20 },
-  visible: {
-    opacity: 1,
-    y: 0,
-    transition: {
-      duration: 0.4,
-      ease: 'easeOut'
-    }
-  }
-}
-
+/**
+ * Fleet & Predictive Maintenance Console
+ * Zero glassmorphism - 100% tactical MW4 style
+ * Wired to live RandomForestClassifier ML model
+ */
 export default function Maintenance() {
-  const [predictions, setPredictions] = useState(null)
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState(null)
-
-  const runPrediction = async () => {
-    setLoading(true)
-    setError(null)
+  const [assets, setAssets] = useState([]);
+  const [predictions, setPredictions] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [scanning, setScanning] = useState(false);
+  const [assetClassFilter, setAssetClassFilter] = useState('all');
+  const [riskFilter, setRiskFilter] = useState('all');
+  
+  useEffect(() => {
+    loadAssets();
+    // Also auto-trigger predictions if assets exist
+    const autoScan = async () => {
+      try {
+        const response = await api.get('/assets');
+        if (response.data && response.data.length > 0) {
+          // Assets exist - run ML scan automatically
+          const predResponse = await api.post('/maintenance', { asset_ids: null });
+          setPredictions(predResponse.data || []);
+        }
+      } catch (err) {
+        console.error('Auto-scan failed:', err);
+      }
+    };
+    autoScan();
+  }, []);
+  
+  const loadAssets = async () => {
+    setLoading(true);
     try {
-      const res = await api.post('/maintenance', { asset_ids: null })
-      setPredictions(res.data)
+      const response = await api.get('/assets');
+      setAssets(response.data || []);
     } catch (err) {
-      setError('Failed to run maintenance prediction')
-    } finally { 
-      setLoading(false) 
+      console.error('Failed to load assets:', err);
+    } finally {
+      setLoading(false);
     }
-  }
-
+  };
+  
+  const runFleetScan = async () => {
+    setScanning(true);
+    try {
+      const response = await api.post('/maintenance', { asset_ids: null });
+      setPredictions(response.data || []);
+    } catch (err) {
+      console.error('Fleet scan failed:', err);
+      alert('Fleet scan failed: ' + err.message);
+    } finally {
+      setScanning(false);
+    }
+  };
+  
+  const getRiskVariant = (riskLevel) => {
+    if (riskLevel === 'critical') return 'critical';
+    if (riskLevel === 'high') return 'caution';
+    return 'nominal';
+  };
+  
+  const getRiskLabel = (riskLevel) => {
+    if (riskLevel === 'critical') return 'CRITICAL';
+    if (riskLevel === 'high') return 'HIGH';
+    if (riskLevel === 'medium') return 'CAUTION';
+    return 'NOMINAL';
+  };
+  
+  const getRecommendedAction = (pred) => {
+    if (pred.risk_level === 'critical') return 'IMMEDIATE MAINTENANCE REQUIRED';
+    if (pred.risk_level === 'high') return 'Schedule maintenance within 24h';
+    if (pred.risk_level === 'medium') return 'Monitor closely, service within 72h';
+    return 'Continue normal operations';
+  };
+  
+  // Filter predictions
+  const filteredPredictions = predictions?.filter(pred => {
+    if (assetClassFilter !== 'all' && pred.asset_type !== assetClassFilter) return false;
+    if (riskFilter !== 'all' && pred.risk_level !== riskFilter) return false;
+    return true;
+  }) || [];
+  
   return (
-    <motion.div
-      initial="hidden"
-      animate="visible"
-      variants={containerVariants}
-      className="space-y-8"
-    >
-      {/* Premium Page Header */}
-      <motion.div variants={itemVariants}>
-        <GlassCard className="border-red-400/20 hover:border-red-400/30" hover={false}>
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-4">
-              <div className="relative flex items-center justify-center w-12 h-12 bg-gradient-to-br from-red-400/20 to-orange-400/20 rounded-xl border border-red-400/30 shadow-lg shadow-red-500/10">
-                <Wrench className="w-6 h-6 text-red-400" />
-                <div className="absolute inset-0 rounded-xl bg-gradient-to-br from-red-400/5 to-transparent pointer-events-none" />
-              </div>
-              <div>
-                <h2 className="text-xl font-bold text-slate-50 tracking-tight mb-1">Predictive Maintenance Centre</h2>
-                <p className="text-sm text-slate-400">AI-powered asset failure prediction & scheduling</p>
-              </div>
-            </div>
-            <button 
-              onClick={runPrediction}
-              disabled={loading}
-              className="group flex items-center gap-2.5 px-5 py-3 bg-gradient-to-r from-sky-500 to-sky-400 hover:from-sky-400 hover:to-sky-300 
-                         text-white rounded-xl text-sm font-bold shadow-lg shadow-sky-500/30 hover:shadow-sky-500/50
-                         transition-all duration-300 transform hover:scale-105
-                         disabled:opacity-50 disabled:cursor-not-allowed disabled:bg-slate-600 disabled:from-slate-600 disabled:to-slate-600 disabled:hover:scale-100 disabled:shadow-none
-                         focus:outline-none focus:ring-2 focus:ring-sky-400/50 focus-visible:ring-2"
-            >
-              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : 'group-hover:rotate-180 transition-transform duration-500'}`} />
-              {loading ? 'Analyzing...' : 'Run Analysis'}
-            </button>
-          </div>
-        </GlassCard>
-      </motion.div>
-
-      {/* Status Indicators */}
-      {predictions && !loading && (
-        <motion.div variants={itemVariants}>
-          <GlassCard className="border-green-400/30 bg-green-400/10 hover:border-green-400/40 shadow-lg shadow-green-500/10" hover={false}>
+    <div className="flex-1 flex flex-col gap-4 p-4 relative overflow-hidden">
+      <TacticalDotGrid />
+      
+      <div className="relative z-10 space-y-4">
+        {/* Page Header */}
+        <Card>
+          <CardHeader>
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-3">
-                <div className="flex items-center justify-center w-10 h-10 bg-green-400/20 rounded-xl border border-green-400/30">
-                  <CheckCircle2 className="w-5 h-5 text-green-400" />
-                </div>
+                <Wrench className="w-6 h-6 text-tactical-sonar-teal" strokeWidth={1.75} />
                 <div>
-                  <p className="text-sm font-bold text-green-400">Analysis Complete</p>
-                  <p className="text-xs text-slate-400 font-mono mt-0.5">{predictions.length} assets evaluated • Ready for review</p>
+                  <CardTitle>Fleet & Predictive Maintenance Console</CardTitle>
+                  <p className="text-sm text-text-muted mt-1 font-mono">
+                    Live ML-powered failure prediction (RandomForestClassifier)
+                  </p>
                 </div>
               </div>
-              <div className="flex items-center gap-2 px-3 py-1.5 bg-green-400/10 border border-green-400/30 rounded-lg">
-                <div className="w-2 h-2 bg-green-400 rounded-full animate-pulse" />
-                <span className="text-xs text-green-400 font-mono font-bold">ACTIVE</span>
-              </div>
+              <Button
+                variant="primary"
+                onClick={runFleetScan}
+                disabled={scanning}
+              >
+                <Zap className={`w-4 h-4 ${scanning ? 'animate-pulse' : ''}`} strokeWidth={1.75} />
+                {scanning ? 'Scanning Fleet...' : 'Run Live ML Fleet Scan'}
+              </Button>
             </div>
-          </GlassCard>
-        </motion.div>
-      )}
-
-      {/* Error Display */}
-      {error && !loading && (
-        <motion.div variants={itemVariants}>
-          <GlassCard className="border-red-400/40 bg-red-400/10 hover:border-red-400/50" hover={false}>
-            <div className="flex items-center gap-4">
-              <AlertTriangle className="w-6 h-6 text-red-400 flex-shrink-0" />
-              <div className="flex-1">
-                <p className="text-sm font-bold text-red-400 mb-1">{error}</p>
-                <p className="text-xs text-slate-400">Verify backend connection and try again</p>
-              </div>
+          </CardHeader>
+        </Card>
+        
+        {/* Filters & Stats */}
+        {predictions && (
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+            {/* Total Assets */}
+            <Card>
+              <CardContent className="py-3">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-xs text-text-muted uppercase tracking-wider font-semibold mb-1">
+                      Total Assets
+                    </p>
+                    <p className="text-2xl font-bold text-text-primary font-mono tabular-nums">
+                      {predictions.length}
+                    </p>
+                  </div>
+                  <Target className="w-8 h-8 text-tactical-sonar-teal" strokeWidth={1.75} />
+                </div>
+              </CardContent>
+            </Card>
+            
+            {/* Healthy Assets */}
+            <Card>
+              <CardContent className="py-3">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-xs text-text-muted uppercase tracking-wider font-semibold mb-1">
+                      Healthy
+                    </p>
+                    <p className="text-2xl font-bold text-status-nominal font-mono tabular-nums">
+                      {predictions.filter(p => p.risk_level === 'low').length}
+                    </p>
+                  </div>
+                  <Battery className="w-8 h-8 text-status-nominal" strokeWidth={1.75} />
+                </div>
+              </CardContent>
+            </Card>
+            
+            {/* High Risk Assets */}
+            <Card>
+              <CardContent className="py-3">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-xs text-text-muted uppercase tracking-wider font-semibold mb-1">
+                      High Risk
+                    </p>
+                    <p className="text-2xl font-bold text-status-caution font-mono tabular-nums">
+                      {predictions.filter(p => p.risk_level === 'high').length}
+                    </p>
+                  </div>
+                  <AlertTriangle className="w-8 h-8 text-status-caution" strokeWidth={1.75} />
+                </div>
+              </CardContent>
+            </Card>
+            
+            {/* Critical Assets */}
+            <Card>
+              <CardContent className="py-3">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-xs text-text-muted uppercase tracking-wider font-semibold mb-1">
+                      Critical
+                    </p>
+                    <p className="text-2xl font-bold text-status-critical font-mono tabular-nums">
+                      {predictions.filter(p => p.risk_level === 'critical').length}
+                    </p>
+                  </div>
+                  <Wrench className="w-8 h-8 text-status-critical" strokeWidth={1.75} />
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+        )}
+        
+        {/* Main Table */}
+        <Card>
+          <CardHeader>
+            <div className="flex items-center justify-between">
+              <CardTitle className="text-base">Fleet Health Analysis</CardTitle>
+              
+              {predictions && (
+                <div className="flex items-center gap-3">
+                  <div className="flex items-center gap-2">
+                    <label className="text-xs text-text-muted font-mono">Asset Class:</label>
+                    <Select 
+                      value={assetClassFilter} 
+                      onChange={(e) => setAssetClassFilter(e.target.value)}
+                      className="w-32"
+                    >
+                      <option value="all">All</option>
+                      <option value="drone">UAV</option>
+                      <option value="auv">AUV</option>
+                      <option value="torpedo">Torpedo</option>
+                      <option value="launcher">Launcher</option>
+                    </Select>
+                  </div>
+                  
+                  <div className="flex items-center gap-2">
+                    <label className="text-xs text-text-muted font-mono">Risk Tier:</label>
+                    <Select 
+                      value={riskFilter} 
+                      onChange={(e) => setRiskFilter(e.target.value)}
+                      className="w-32"
+                    >
+                      <option value="all">All</option>
+                      <option value="critical">Critical</option>
+                      <option value="high">High</option>
+                      <option value="medium">Caution</option>
+                      <option value="low">Nominal</option>
+                    </Select>
+                  </div>
+                </div>
+              )}
             </div>
-          </GlassCard>
-        </motion.div>
-      )}
-
-      {/* Content Area */}
-      {loading ? (
-        <motion.div variants={itemVariants}>
-          <GlassCard className="p-16 text-center border-sky-400/20 hover:border-sky-400/30" hover={false}>
-            <div className="flex flex-col items-center">
-              <div className="relative mb-6">
-                <div className="w-20 h-20 rounded-full border-2 border-sky-400/30 border-t-sky-400 animate-spin" />
-                <Wrench className="w-9 h-9 text-sky-400 absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2" />
+          </CardHeader>
+          
+          <CardContent className="p-0">
+            {loading ? (
+              <div className="flex items-center justify-center py-12">
+                <RefreshCw className="w-6 h-6 text-tactical-sonar-teal animate-spin" strokeWidth={1.75} />
+                <span className="ml-2 text-sm text-text-muted font-mono">Loading assets...</span>
               </div>
-              <h3 className="text-lg font-bold text-slate-100 mb-2">Running Predictive Analysis</h3>
-              <p className="text-sm text-slate-400 mb-4">Evaluating asset health and failure probability...</p>
-              <div className="flex items-center gap-2 text-xs text-slate-500 font-mono">
-                <div className="w-1.5 h-1.5 bg-sky-400 rounded-full animate-pulse" />
-                Processing ML predictions
+            ) : !predictions ? (
+              <div className="flex flex-col items-center justify-center py-12 text-center">
+                <Wrench className="w-12 h-12 text-text-muted mb-3" strokeWidth={1.5} />
+                <p className="text-text-muted font-mono">No scan data yet</p>
+                <p className="text-xs text-text-muted mt-1 font-mono">Run fleet scan to begin analysis</p>
               </div>
-            </div>
-          </GlassCard>
-        </motion.div>
-      ) : (
-        <motion.div variants={itemVariants}>
-          <GlassCard className="p-0 overflow-hidden">
-            <MaintenanceTable predictions={predictions} />
-          </GlassCard>
-        </motion.div>
-      )}
-    </motion.div>
-  )
+            ) : filteredPredictions.length === 0 ? (
+              <div className="flex flex-col items-center justify-center py-12 text-center">
+                <AlertTriangle className="w-12 h-12 text-text-muted mb-3" strokeWidth={1.5} />
+                <p className="text-text-muted font-mono">No assets match current filters</p>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full">
+                  <thead>
+                    <tr className="border-b border-tactical-border bg-tactical-structure">
+                      <th className="px-4 py-3 text-left text-xs font-mono text-text-muted uppercase tracking-wider">
+                        Asset Name / ID
+                      </th>
+                      <th className="px-4 py-3 text-left text-xs font-mono text-text-muted uppercase tracking-wider">
+                        Class
+                      </th>
+                      <th className="px-4 py-3 text-left text-xs font-mono text-text-muted uppercase tracking-wider">
+                        Battery Health
+                      </th>
+                      <th className="px-4 py-3 text-left text-xs font-mono text-text-muted uppercase tracking-wider">
+                        Operating Hours
+                      </th>
+                      <th className="px-4 py-3 text-left text-xs font-mono text-text-muted uppercase tracking-wider">
+                        Mission Count
+                      </th>
+                      <th className="px-4 py-3 text-left text-xs font-mono text-text-muted uppercase tracking-wider">
+                        ML Failure Prob
+                      </th>
+                      <th className="px-4 py-3 text-left text-xs font-mono text-text-muted uppercase tracking-wider">
+                        Risk Tier
+                      </th>
+                      <th className="px-4 py-3 text-left text-xs font-mono text-text-muted uppercase tracking-wider">
+                        Recommended Action
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredPredictions.map((pred, idx) => {
+                      const failurePercent = (pred.failure_probability * 100).toFixed(1);
+                      
+                      return (
+                        <tr 
+                          key={idx} 
+                          className="border-b border-tactical-border hover:bg-tactical-structure transition-colors"
+                        >
+                          <td className="px-4 py-3 text-sm text-text-primary font-mono font-semibold">
+                            {pred.asset_name}
+                          </td>
+                          <td className="px-4 py-3">
+                            <Badge variant="neutral" className="font-mono uppercase text-xs">
+                              {pred.asset_type}
+                            </Badge>
+                          </td>
+                          <td className="px-4 py-3">
+                            <div className="flex items-center gap-2">
+                              <div className="w-24 h-2 bg-tactical-structure rounded-full overflow-hidden">
+                                <div
+                                  className={`h-full rounded-full ${
+                                    pred.battery_health >= 80 ? 'bg-status-nominal' :
+                                    pred.battery_health >= 50 ? 'bg-status-caution' :
+                                    'bg-status-critical'
+                                  }`}
+                                  style={{ width: `${pred.battery_health}%` }}
+                                />
+                              </div>
+                              <span className="text-xs font-mono tabular-nums text-text-secondary">
+                                {pred.battery_health?.toFixed(0)}%
+                              </span>
+                            </div>
+                          </td>
+                          <td className="px-4 py-3 text-sm font-mono tabular-nums text-text-secondary">
+                            {pred.operating_hours || 0}h
+                          </td>
+                          <td className="px-4 py-3 text-sm font-mono tabular-nums text-text-secondary">
+                            {pred.mission_count || 0}
+                          </td>
+                          <td className="px-4 py-3">
+                            <span className={`text-sm font-mono font-bold tabular-nums ${
+                              pred.risk_level === 'critical' ? 'text-status-critical' :
+                              pred.risk_level === 'high' ? 'text-status-caution' :
+                              'text-status-nominal'
+                            }`}>
+                              {failurePercent}%
+                            </span>
+                          </td>
+                          <td className="px-4 py-3">
+                            <Badge variant={getRiskVariant(pred.risk_level)} className="font-mono text-xs">
+                              {getRiskLabel(pred.risk_level)}
+                            </Badge>
+                          </td>
+                          <td className="px-4 py-3 text-xs text-text-secondary font-mono">
+                            {getRecommendedAction(pred)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
 }

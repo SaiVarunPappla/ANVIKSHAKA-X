@@ -67,7 +67,16 @@ async def startup_init():
     logger.info("[Startup] ========================================")
     logger.info("[Startup] ANVIKSHAKA-X backend initializing...")
     logger.info("[Startup] ========================================")
-    logger.info(f"[Startup] Database URL prefix: {os.getenv('DATABASE_URL', 'sqlite:///./anvikshaka.db')[:30]}")
+    
+    # Mask database password in startup log
+    db_url = os.getenv('DATABASE_URL', 'sqlite:///./anvikshaka.db')
+    if db_url.startswith('postgresql'):
+        # Mask password: postgresql://user:PASSWORD@host/db -> postgresql://user:***@host/db
+        import re
+        masked_url = re.sub(r'://([^:]+):([^@]+)@', r'://\1:***@', db_url)
+        logger.info(f"[Startup] Database URL: {masked_url[:60]}...")
+    else:
+        logger.info(f"[Startup] Database URL: {db_url[:30]}")
     
     # Log AI configuration
     logger.info(f"[Startup] AI_PROVIDER: {os.getenv('AI_PROVIDER', 'auto')}")
@@ -125,10 +134,15 @@ async def list_routes():
     return {"routes": sorted(routes, key=lambda x: x["path"])}
 
 @app.get("/api/health")
-async def health():
-    """Health check endpoint with comprehensive system status."""
+async def health(test_ai: bool = False):
+    """Health check endpoint with comprehensive system status.
+    
+    Args:
+        test_ai: If True, runs a live AI test (consumes quota). Default: False.
+    """
     from sqlalchemy import text
     import os
+    from fastapi import Query
     
     health_status = {
         "status": "healthy", 
@@ -162,7 +176,7 @@ async def health():
     else:
         health_status["pgvector_enabled"] = False
     
-    # Test AI provider
+    # Test AI provider (configuration only - no quota burn unless test_ai=true)
     try:
         base_agent = BaseAgent()
         ai_provider = base_agent.ai_provider
@@ -170,10 +184,10 @@ async def health():
         health_status["ai_available"] = base_agent.is_ai_available()
         health_status["ai_model"] = ai_provider.get_selected_model() if hasattr(ai_provider, 'get_selected_model') else None
         
-        # Test actual AI call with tiny prompt (only for Gemini)
-        if health_status["ai_available"] and health_status["ai_provider"] == "gemini":
+        # Only run live AI test if explicitly requested
+        if test_ai and health_status["ai_available"] and health_status["ai_provider"] == "gemini":
             try:
-                logger.info("[Health] Testing Gemini with tiny prompt...")
+                logger.info("[Health] Testing Gemini with tiny prompt (test_ai=true)...")
                 test_response = base_agent.call_llm("You are a test assistant.", "Reply with: OK", max_tokens=10)
                 if test_response:
                     health_status["ai_test"] = "success"
@@ -185,10 +199,8 @@ async def health():
                 health_status["ai_test"] = f"error: {type(test_err).__name__}"
                 health_status["ai_available"] = False
                 logger.error(f"[Health] AI test call failed: {type(test_err).__name__}: {test_err}")
-        elif health_status["ai_available"]:
-            health_status["ai_test"] = "skipped (non-gemini provider)"
         else:
-            health_status["ai_test"] = "unavailable"
+            health_status["ai_test"] = "skipped (not requested)"
             
     except Exception as e:
         logger.error(f"[Health] AI provider check failed: {e}")

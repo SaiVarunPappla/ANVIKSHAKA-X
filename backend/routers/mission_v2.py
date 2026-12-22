@@ -67,8 +67,8 @@ class MissionResumeResponse(BaseModel):
 
 class GraphStructureResponse(BaseModel):
     """Graph structure for visualization."""
-    nodes: List[str] = Field(..., description="List of node names")
-    edges: List[Dict[str, str]] = Field(..., description="List of {source, target} edges")
+    nodes: List[Dict[str, str]] = Field(..., description="List of {id, label, type} node objects")
+    edges: List[Dict[str, str]] = Field(..., description="List of {source, target, label} edges")
 
 
 # ======================== ENDPOINT 1: RUN MISSION ========================
@@ -147,8 +147,53 @@ async def run_mission(request: MissionRunRequest):
                 execution_trace=result_state.get("execution_trace", [])
             )
         else:
-            # Mission completed
+            # Mission completed - persist to database
             logger.info(f"[API:MissionV2] Mission completed (thread_id={thread_id})")
+            
+            # Persist mission to database
+            try:
+                from database import get_db
+                from models import Mission, RiskAssessment
+                
+                db = next(get_db())
+                try:
+                    # Create mission record
+                    mission_record = Mission(
+                        name=request.mission_name,
+                        mission_type=request.mission_type,
+                        duration_hours=int(request.duration_hours),
+                        threat_level=request.threat_level,
+                        weather=result_state.get("marine_weather", {}).get("operational_rating", "unknown"),
+                        num_drones=request.requested_assets.get("drone", 0),
+                        num_auvs=request.requested_assets.get("auv", 0),
+                        num_torpedoes=request.requested_assets.get("torpedo", 0),
+                        num_launchers=request.requested_assets.get("launcher", 0),
+                        status="completed"
+                    )
+                    db.add(mission_record)
+                    db.flush()  # Get mission ID
+                    
+                    # Create risk assessment record
+                    risk_data = result_state.get("risk_assessment", {})
+                    risk_record = RiskAssessment(
+                        mission_id=mission_record.id,
+                        risk_score=risk_data.get("risk_score", 0.0),
+                        risk_category=risk_data.get("risk_level", "LOW"),
+                        success_probability=100.0 - risk_data.get("risk_score", 0.0),
+                        high_risk_zones=json.dumps(risk_data.get("risk_factors", [])),
+                        route_suggestion=json.dumps(result_state.get("route_analysis", {})),
+                        agent_output_json=json.dumps(result_state.get("supervisor_brief", {}))
+                    )
+                    db.add(risk_record)
+                    db.commit()
+                    
+                    logger.info(f"[API:MissionV2] Persisted mission ID={mission_record.id} to database")
+                finally:
+                    db.close()
+            except Exception as db_error:
+                logger.error(f"[API:MissionV2] Failed to persist mission: {db_error}")
+                # Don't fail the whole request if DB save fails
+            
             return MissionRunResponse(
                 status="completed",
                 thread_id=thread_id,
@@ -223,11 +268,23 @@ async def stream_mission(request: MissionRunRequest):
                 # Check for interrupt signal
                 if "__interrupt__" in chunk:
                     interrupt_data = chunk["__interrupt__"]
-                    # Extract interrupt payload if available
-                    if isinstance(interrupt_data, tuple) and len(interrupt_data) > 0:
-                        payload = interrupt_data[0] if len(interrupt_data) > 0 else {}
-                    else:
-                        payload = {}
+                    # Extract and unwrap Interrupt objects
+                    # LangGraph interrupt() returns: {"__interrupt__": (Interrupt(value={...}), ...)}
+                    payload = {}
+                    if isinstance(interrupt_data, (tuple, list)):
+                        # Iterate over tuple/list and extract .value from Interrupt objects
+                        for item in interrupt_data:
+                            if hasattr(item, 'value'):
+                                # item is an Interrupt object - extract its value dict
+                                payload = item.value if isinstance(item.value, dict) else {}
+                                break
+                            elif isinstance(item, dict):
+                                payload = item
+                                break
+                    elif isinstance(interrupt_data, dict):
+                        payload = interrupt_data
+                    elif hasattr(interrupt_data, 'value'):
+                        payload = interrupt_data.value if isinstance(interrupt_data.value, dict) else {}
                     
                     yield f"data: {json.dumps({'event': 'interrupt_required', 'thread_id': thread_id, 'payload': payload})}\n\n"
                     break
@@ -347,6 +404,57 @@ async def resume_mission(
         
         if supervisor_brief:
             logger.info(f"[API:MissionV2] Mission resumed and completed")
+            
+            # Persist completed mission to database
+            try:
+                from database import get_db
+                from models import Mission, RiskAssessment
+                
+                # Extract mission metadata from state
+                mission_name = result_state.get("mission_name", "Resumed Mission")
+                mission_type = result_state.get("mission_type", "unknown")
+                threat_level = result_state.get("threat_level", "medium")
+                duration_hours = result_state.get("duration_hours", 12)
+                requested_assets = result_state.get("requested_assets", {})
+                
+                db = next(get_db())
+                try:
+                    # Create mission record
+                    mission_record = Mission(
+                        name=mission_name,
+                        mission_type=mission_type,
+                        duration_hours=int(duration_hours),
+                        threat_level=threat_level,
+                        weather=result_state.get("marine_weather", {}).get("operational_rating", "unknown"),
+                        num_drones=requested_assets.get("drone", 0),
+                        num_auvs=requested_assets.get("auv", 0),
+                        num_torpedoes=requested_assets.get("torpedo", 0),
+                        num_launchers=requested_assets.get("launcher", 0),
+                        status="completed"
+                    )
+                    db.add(mission_record)
+                    db.flush()
+                    
+                    # Create risk assessment
+                    risk_data = result_state.get("risk_assessment", {})
+                    risk_record = RiskAssessment(
+                        mission_id=mission_record.id,
+                        risk_score=risk_data.get("risk_score", 0.0),
+                        risk_category=risk_data.get("risk_level", "LOW"),
+                        success_probability=100.0 - risk_data.get("risk_score", 0.0),
+                        high_risk_zones=json.dumps(risk_data.get("risk_factors", [])),
+                        route_suggestion=json.dumps(result_state.get("route_analysis", {})),
+                        agent_output_json=json.dumps(supervisor_brief)
+                    )
+                    db.add(risk_record)
+                    db.commit()
+                    
+                    logger.info(f"[API:MissionV2] Persisted resumed mission ID={mission_record.id}")
+                finally:
+                    db.close()
+            except Exception as db_error:
+                logger.error(f"[API:MissionV2] Failed to persist resumed mission: {db_error}")
+            
             return MissionResumeResponse(
                 status="completed",
                 supervisor_brief=supervisor_brief,
@@ -376,36 +484,58 @@ async def get_graph_structure():
     This endpoint exports the graph topology as nodes and edges.
     Frontend can use this with React Flow or D3.js to visualize
     the multi-agent workflow interactively.
+    
+    LangGraph's compiled.get_graph() returns Graph objects where:
+    - nodes is a dict: {node_id: Node} where Node has .id, .name, .data attributes
+    - edges is a list: [Edge] where Edge has .source, .target, .conditional attributes
+    
+    We CANNOT use .get() on Node objects - must access attributes directly.
     """
     logger.info("[API:MissionV2] Fetching graph structure")
     
     try:
         workflow = get_compiled_workflow()
         
-        # Educational Note: LangGraph compiled graphs expose .get_graph() method
-        # which returns a Graph object with nodes and edges for introspection.
+        # Get graph structure from LangGraph
         graph_data = workflow.get_graph()
         
-        # Extract nodes
-        nodes = list(graph_data.nodes.keys())
-        
-        # Extract edges
-        edges = []
-        for node_id, node_data in graph_data.nodes.items():
-            # Get outgoing edges
-            for edge_target in node_data.get("next", []):
-                edges.append({
-                    "source": node_id,
-                    "target": edge_target
+        # Extract nodes - filter out internal __start__/__end__ nodes
+        nodes_list = []
+        for node_id, node_obj in graph_data.nodes.items():
+            # LangGraph Node objects have .id attribute (not dict)
+            # Filter out internal routing nodes
+            if not node_id.startswith("__"):
+                # Create clean display label
+                label = node_id.replace("_", " ").title()
+                nodes_list.append({
+                    "id": node_id,
+                    "label": label,
+                    "type": "agent"  # all nodes are agent nodes in our workflow
                 })
         
-        logger.info(f"[API:MissionV2] Graph structure: {len(nodes)} nodes, {len(edges)} edges")
+        # Extract edges from graph
+        edges_list = []
+        for edge_obj in graph_data.edges:
+            # LangGraph Edge objects have .source, .target, .conditional attributes (not dict)
+            source = edge_obj.source
+            target = edge_obj.target
+            
+            # Filter out edges connected to internal nodes
+            if not source.startswith("__") and not target.startswith("__"):
+                edge_label = "conditional" if getattr(edge_obj, "conditional", False) else ""
+                edges_list.append({
+                    "source": source,
+                    "target": target,
+                    "label": edge_label
+                })
         
-        return GraphStructureResponse(
-            nodes=nodes,
-            edges=edges
-        )
+        logger.info(f"[API:MissionV2] Graph structure: {len(nodes_list)} nodes, {len(edges_list)} edges")
+        
+        return {
+            "nodes": nodes_list,
+            "edges": edges_list
+        }
         
     except Exception as e:
-        logger.error(f"[API:MissionV2] Error getting graph structure: {e}")
+        logger.error(f"[API:MissionV2] Error getting graph structure: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=f"Graph structure fetch failed: {str(e)}")

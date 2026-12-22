@@ -131,9 +131,9 @@ def predict_maintenance_all_assets():
             needs_maintenance = failure_prob > 0.6
             
             predictions.append({
-                "asset_id": asset.asset_id,
+                "asset_id": asset.id,  # Asset uses 'id', not 'asset_id'
                 "asset_type": asset.asset_type,
-                "asset_name": asset.asset_name,
+                "asset_name": asset.name,  # Asset uses 'name', not 'asset_name'
                 "failure_probability": round(failure_prob, 3),
                 "needs_maintenance": needs_maintenance,
                 "battery_health": asset.battery_health,

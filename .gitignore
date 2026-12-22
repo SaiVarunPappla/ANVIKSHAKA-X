@@ -95,3 +95,6 @@ desktop.ini
 config.local.js
 secrets.json
 credentials.json
+
+# Local AI agent skills
+.agents/
