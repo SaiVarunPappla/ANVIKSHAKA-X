@@ -42,13 +42,15 @@ export default function Analytics() {
     ]).finally(() => setLoading(false));
   }, []);
   
-  // Group missions by type and count them
+  // Group missions by type (case-insensitive) and count them
   const missionTypeData = missions.reduce((acc, mission) => {
-    const type = mission.mission_type || 'unknown';
-    if (!acc[type]) {
-      acc[type] = { name: type, count: 0 };
+    const type = (mission.mission_type || 'unknown').trim();
+    // Normalize to Title Case for consistent grouping
+    const normalized = type.charAt(0).toUpperCase() + type.slice(1).toLowerCase();
+    if (!acc[normalized]) {
+      acc[normalized] = { name: normalized, count: 0 };
     }
-    acc[type].count += 1;
+    acc[normalized].count += 1;
     return acc;
   }, {});
   

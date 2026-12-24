@@ -155,6 +155,18 @@ async def run_mission(request: MissionRunRequest):
                 from database import get_db
                 from models import Mission, RiskAssessment
                 
+                # Helper to sanitize datetime objects recursively
+                def sanitize_for_json(obj):
+                    """Recursively convert datetime objects to ISO strings"""
+                    if isinstance(obj, datetime):
+                        return obj.isoformat()
+                    elif isinstance(obj, dict):
+                        return {k: sanitize_for_json(v) for k, v in obj.items()}
+                    elif isinstance(obj, list):
+                        return [sanitize_for_json(item) for item in obj]
+                    else:
+                        return obj
+                
                 db = next(get_db())
                 try:
                     # Create mission record
@@ -173,16 +185,16 @@ async def run_mission(request: MissionRunRequest):
                     db.add(mission_record)
                     db.flush()  # Get mission ID
                     
-                    # Create risk assessment record
+                    # Create risk assessment record with sanitized JSON
                     risk_data = result_state.get("risk_assessment", {})
                     risk_record = RiskAssessment(
                         mission_id=mission_record.id,
                         risk_score=risk_data.get("risk_score", 0.0),
                         risk_category=risk_data.get("risk_level", "LOW"),
                         success_probability=100.0 - risk_data.get("risk_score", 0.0),
-                        high_risk_zones=json.dumps(risk_data.get("risk_factors", [])),
-                        route_suggestion=json.dumps(result_state.get("route_analysis", {})),
-                        agent_output_json=json.dumps(result_state.get("supervisor_brief", {}))
+                        high_risk_zones=json.dumps(sanitize_for_json(risk_data.get("risk_factors", []))),
+                        route_suggestion=json.dumps(sanitize_for_json(result_state.get("route_analysis", {}))),
+                        agent_output_json=json.dumps(sanitize_for_json(result_state.get("supervisor_brief", {})))
                     )
                     db.add(risk_record)
                     db.commit()
@@ -220,16 +232,20 @@ async def stream_mission(request: MissionRunRequest):
     The client (browser/frontend) receives events in real-time as nodes execute.
     
     This is PERFECT for showing live progress: "Fetching weather...", "Planning route...", etc.
+    
+    CRITICAL: Regular `def` (not `async def`) generator + proper headers = instant chunk flushing!
     """
     logger.info(f"[API:MissionV2] Streaming mission: {request.mission_name}")
     
-    async def event_generator():
+    def event_generator():
         """
-        Generator that yields SSE events as the graph executes.
+        Synchronous generator that yields SSE events as the graph executes.
         
         Educational Note:
-        .stream() is LangGraph's streaming API. It yields state updates
-        after each node execution, allowing us to emit SSE events in real-time.
+        Regular `def` (not `async def`) ensures each `yield` flushes immediately
+        to the client without being buffered. Combined with proper SSE headers,
+        this gives true real-time streaming where each node completion arrives
+        in the browser the INSTANT it finishes.
         """
         try:
             # Generate thread_id
@@ -257,25 +273,27 @@ async def stream_mission(request: MissionRunRequest):
                 "recursion_limit": 50
             }
             
+            # Emit start event
+            start_event = {
+                'type': 'start',
+                'thread_id': thread_id,
+                'mission_name': request.mission_name
+            }
+            yield f"data: {json.dumps(start_event)}\n\n"
+            
             # Stream execution
             # Educational Note: .stream() yields DICTS with node updates as:
             # {"node_name": state_update_dict} or {"__interrupt__": (interrupt_data, config)}
-            # NOT tuples like (node_name, state_update)
-            
-            yield f"data: {json.dumps({'event': 'start', 'thread_id': thread_id, 'mission_name': request.mission_name})}\n\n"
             
             for chunk in workflow.stream(initial_state, config=config, stream_mode="updates"):
                 # Check for interrupt signal
                 if "__interrupt__" in chunk:
                     interrupt_data = chunk["__interrupt__"]
                     # Extract and unwrap Interrupt objects
-                    # LangGraph interrupt() returns: {"__interrupt__": (Interrupt(value={...}), ...)}
                     payload = {}
                     if isinstance(interrupt_data, (tuple, list)):
-                        # Iterate over tuple/list and extract .value from Interrupt objects
                         for item in interrupt_data:
                             if hasattr(item, 'value'):
-                                # item is an Interrupt object - extract its value dict
                                 payload = item.value if isinstance(item.value, dict) else {}
                                 break
                             elif isinstance(item, dict):
@@ -286,48 +304,87 @@ async def stream_mission(request: MissionRunRequest):
                     elif hasattr(interrupt_data, 'value'):
                         payload = interrupt_data.value if isinstance(interrupt_data.value, dict) else {}
                     
-                    yield f"data: {json.dumps({'event': 'interrupt_required', 'thread_id': thread_id, 'payload': payload})}\n\n"
-                    break
+                    interrupt_event = {
+                        'type': 'interrupt_required',
+                        'thread_id': thread_id,
+                        'node': 'commander_approval',
+                        'payload': payload
+                    }
+                    yield f"data: {json.dumps(interrupt_event)}\n\n"
+                    # Do NOT emit 'complete' - mission is awaiting approval (DO NOT save as COMPLETED yet)
+                    return
                 
                 # Regular node updates: iterate over all keys in the dict
                 for node_name, state_update in chunk.items():
-                    # Sanitize state_updates to ensure JSON serializability
-                    sanitized_updates = {}
-                    for k, v in state_update.items():
-                        if k in ["current_node", "marine_weather", "route_analysis",
-                                "risk_assessment", "needs_replan", "requires_approval",
-                                "interrupt_payload"]:
-                            # Convert datetime objects to strings
-                            if isinstance(v, dict):
-                                sanitized_v = {}
-                                for sub_k, sub_v in v.items():
-                                    if isinstance(sub_v, datetime):
-                                        sanitized_v[sub_k] = sub_v.isoformat()
-                                    else:
-                                        sanitized_v[sub_k] = sub_v
-                                sanitized_updates[k] = sanitized_v
-                            elif isinstance(v, datetime):
-                                sanitized_updates[k] = v.isoformat()
-                            else:
-                                sanitized_updates[k] = v
+                    # Build trace line with timestamp
+                    trace_line = f"[{datetime.utcnow().strftime('%H:%M:%S')}] {node_name} → completed"
                     
-                    # Emit node completion event
+                    # Helper to sanitize datetime objects recursively
+                    def sanitize_value(obj):
+                        if isinstance(obj, datetime):
+                            return obj.isoformat()
+                        elif isinstance(obj, dict):
+                            return {k: sanitize_value(v) for k, v in obj.items()}
+                        elif isinstance(obj, list):
+                            return [sanitize_value(item) for item in obj]
+                        else:
+                            return obj
+                    
+                    # Extract key state fields (safe JSON serialization)
+                    state_snapshot = {}
+                    
+                    if "marine_weather" in state_update:
+                        state_snapshot["marine_weather"] = sanitize_value(state_update["marine_weather"])
+                    if "route_analysis" in state_update:
+                        state_snapshot["route_analysis"] = sanitize_value(state_update["route_analysis"])
+                    if "risk_assessment" in state_update:
+                        state_snapshot["risk_assessment"] = sanitize_value(state_update["risk_assessment"])
+                    if "maintenance_report" in state_update:
+                        state_snapshot["maintenance_report"] = sanitize_value(state_update["maintenance_report"])
+                    if "rag_citations" in state_update:
+                        state_snapshot["rag_citations"] = sanitize_value(state_update["rag_citations"])
+                    if "supervisor_brief" in state_update:
+                        state_snapshot["supervisor_brief"] = sanitize_value(state_update["supervisor_brief"])
+                    
+                    # Emit node completion event with standardized schema
                     event_data = {
-                        "event": "node_update",
+                        "type": "node_update",
                         "node": node_name,
-                        "timestamp": datetime.utcnow().isoformat(),
-                        "state_updates": sanitized_updates
+                        "status": "completed",
+                        "state": state_snapshot,
+                        "trace": [trace_line],
+                        "elapsed_ms": 0  # Could track timing if needed
                     }
                     
                     yield f"data: {json.dumps(event_data)}\n\n"
                     
                     # Check for interrupt in state update
                     if state_update.get("requires_approval"):
-                        yield f"data: {json.dumps({'event': 'interrupt_required', 'thread_id': thread_id, 'payload': state_update.get('interrupt_payload')})}\n\n"
-                        break
+                        interrupt_event = {
+                            'type': 'interrupt_required',
+                            'thread_id': thread_id,
+                            'node': 'commander_approval',
+                            'payload': state_update.get('interrupt_payload', {})
+                        }
+                        yield f"data: {json.dumps(interrupt_event)}\n\n"
+                        # Do NOT emit 'complete' - mission is awaiting approval (DO NOT save as COMPLETED yet)
+                        return
             
             # Persist completed mission to database
             final_state = None
+            
+            # Helper to sanitize datetime objects recursively (defined once at top)
+            def sanitize_for_json(obj):
+                """Recursively convert datetime objects to ISO strings"""
+                if isinstance(obj, datetime):
+                    return obj.isoformat()
+                elif isinstance(obj, dict):
+                    return {k: sanitize_for_json(v) for k, v in obj.items()}
+                elif isinstance(obj, list):
+                    return [sanitize_for_json(item) for item in obj]
+                else:
+                    return obj
+            
             try:
                 # Get final state from checkpointer
                 from langgraph.checkpoint.base import empty_checkpoint
@@ -363,19 +420,6 @@ async def stream_mission(request: MissionRunRequest):
                         # Create risk assessment record
                         risk_data = final_state.get("risk_assessment", {})
                         
-                        # Helper to serialize datetime objects to strings
-                        def sanitize_for_json(obj):
-                            """Recursively convert datetime objects to ISO strings"""
-                            from datetime import datetime
-                            if isinstance(obj, datetime):
-                                return obj.isoformat()
-                            elif isinstance(obj, dict):
-                                return {k: sanitize_for_json(v) for k, v in obj.items()}
-                            elif isinstance(obj, list):
-                                return [sanitize_for_json(item) for item in obj]
-                            else:
-                                return obj
-                        
                         risk_record = RiskAssessment(
                             mission_id=mission_record.id,
                             risk_score=risk_data.get("risk_score", 0.0),
@@ -390,21 +434,31 @@ async def stream_mission(request: MissionRunRequest):
                         
                         logger.info(f"[API:MissionV2] Streamed mission persisted: ID={mission_record.id}")
                         
-                        # Emit final event with mission_id
-                        yield f"data: {json.dumps({'event': 'complete', 'thread_id': thread_id, 'mission_id': mission_record.id})}\n\n"
+                        # Emit final complete event with mission_id and final_brief
+                        final_brief = sanitize_for_json(final_state.get("supervisor_brief", {}))
+                        complete_event = {
+                            'type': 'complete',
+                            'thread_id': thread_id,
+                            'mission_id': mission_record.id,
+                            'final_brief': final_brief
+                        }
+                        yield f"data: {json.dumps(complete_event)}\n\n"
                     finally:
                         db.close()
                 else:
-                    # Interrupt occurred or state unavailable
-                    yield f"data: {json.dumps({'event': 'complete', 'thread_id': thread_id})}\n\n"
+                    # Interrupt occurred or state unavailable - should not reach here
+                    complete_event = {'type': 'complete', 'thread_id': thread_id}
+                    yield f"data: {json.dumps(complete_event)}\n\n"
             except Exception as db_error:
                 logger.error(f"[API:MissionV2] Failed to persist streamed mission: {db_error}")
                 # Still emit complete event even if DB save fails
-                yield f"data: {json.dumps({'event': 'complete', 'thread_id': thread_id})}\n\n"
+                complete_event = {'type': 'complete', 'thread_id': thread_id}
+                yield f"data: {json.dumps(complete_event)}\n\n"
             
         except Exception as e:
             logger.error(f"[API:MissionV2] Stream error: {e}", exc_info=True)
-            yield f"data: {json.dumps({'event': 'error', 'error': str(e)})}\n\n"
+            error_event = {'type': 'error', 'message': str(e)}
+            yield f"data: {json.dumps(error_event)}\n\n"
     
     return StreamingResponse(
         event_generator(),
@@ -483,6 +537,18 @@ async def resume_mission(
                 from database import get_db
                 from models import Mission, RiskAssessment
                 
+                # Helper to sanitize datetime objects recursively
+                def sanitize_for_json(obj):
+                    """Recursively convert datetime objects to ISO strings"""
+                    if isinstance(obj, datetime):
+                        return obj.isoformat()
+                    elif isinstance(obj, dict):
+                        return {k: sanitize_for_json(v) for k, v in obj.items()}
+                    elif isinstance(obj, list):
+                        return [sanitize_for_json(item) for item in obj]
+                    else:
+                        return obj
+                
                 # Extract mission metadata from state
                 mission_name = result_state.get("mission_name", "Resumed Mission")
                 mission_type = result_state.get("mission_type", "unknown")
@@ -508,16 +574,16 @@ async def resume_mission(
                     db.add(mission_record)
                     db.flush()
                     
-                    # Create risk assessment
+                    # Create risk assessment with sanitized JSON
                     risk_data = result_state.get("risk_assessment", {})
                     risk_record = RiskAssessment(
                         mission_id=mission_record.id,
                         risk_score=risk_data.get("risk_score", 0.0),
                         risk_category=risk_data.get("risk_level", "LOW"),
                         success_probability=100.0 - risk_data.get("risk_score", 0.0),
-                        high_risk_zones=json.dumps(risk_data.get("risk_factors", [])),
-                        route_suggestion=json.dumps(result_state.get("route_analysis", {})),
-                        agent_output_json=json.dumps(supervisor_brief)
+                        high_risk_zones=json.dumps(sanitize_for_json(risk_data.get("risk_factors", []))),
+                        route_suggestion=json.dumps(sanitize_for_json(result_state.get("route_analysis", {}))),
+                        agent_output_json=json.dumps(sanitize_for_json(supervisor_brief))
                     )
                     db.add(risk_record)
                     db.commit()

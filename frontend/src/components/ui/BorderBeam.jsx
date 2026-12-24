@@ -32,52 +32,32 @@ export default function BorderBeam({
   return (
     <>
       <style>{`
-        @keyframes beam-trace {
+        @keyframes beam-rotate {
           0% {
-            offset-distance: 0%;
-            opacity: 0;
-          }
-          5% {
-            opacity: 1;
-          }
-          95% {
-            opacity: 1;
+            transform: rotate(0deg);
           }
           100% {
-            offset-distance: 100%;
-            opacity: 0;
+            transform: rotate(360deg);
           }
         }
 
-        .border-beam {
+        .border-beam-container {
+          pointer-events: none;
           position: absolute;
           inset: 0;
-          pointer-events: none;
           border-radius: inherit;
-        }
-
-        .border-beam::before {
-          content: '';
-          position: absolute;
-          width: 80px;
-          height: 80px;
-          background: linear-gradient(
-            90deg,
-            transparent,
-            var(--beam-color),
-            transparent
-          );
-          offset-path: content-box;
-          offset-distance: 0%;
-          animation: beam-trace var(--beam-duration) linear infinite;
+          padding: 1.5px;
+          background: linear-gradient(90deg, transparent, var(--beam-color), transparent);
+          -webkit-mask: 
+            linear-gradient(#fff 0 0) content-box, 
+            linear-gradient(#fff 0 0);
+          -webkit-mask-composite: xor;
+          mask-composite: exclude;
+          animation: beam-rotate var(--beam-duration) linear infinite;
           animation-delay: var(--beam-delay);
-          filter: blur(2px);
-          border-radius: inherit;
-          inset: -1.5px;
-          border: 1.5px solid transparent;
         }
       `}</style>
-      <div ref={beamRef} className={`border-beam ${className}`} />
+      <div ref={beamRef} className={`border-beam-container ${className}`} />
     </>
   );
 }

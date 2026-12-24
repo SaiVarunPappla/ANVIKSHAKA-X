@@ -230,11 +230,13 @@ export default function Dashboard() {
               ) : (
                 <ResponsiveContainer width="100%" height={200}>
                   <BarChart data={(() => {
-                    // Group missions by type and count them
+                    // Group missions by type (case-insensitive) and count them
                     const typeCounts = {};
                     data.recent_missions.forEach(m => {
-                      const type = m.mission_type || 'unknown';
-                      typeCounts[type] = (typeCounts[type] || 0) + 1;
+                      const type = (m.mission_type || 'unknown').trim();
+                      // Normalize to Title Case for consistent grouping
+                      const normalized = type.charAt(0).toUpperCase() + type.slice(1).toLowerCase();
+                      typeCounts[normalized] = (typeCounts[normalized] || 0) + 1;
                     });
                     return Object.entries(typeCounts).map(([type, count]) => ({
                       mission_type: type,

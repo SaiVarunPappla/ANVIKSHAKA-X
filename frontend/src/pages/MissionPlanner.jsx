@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { MapContainer, TileLayer, Marker, Polyline, Circle, useMapEvents, useMap } from 'react-leaflet';
 import { ReactFlow, Background, Controls } from '@xyflow/react';
+import { useLocation } from 'react-router-dom';
 import '@xyflow/react/dist/style.css';
 import 'leaflet/dist/leaflet.css';
 import L from 'leaflet';
@@ -114,9 +115,11 @@ const MapClickHandler = ({ onAddWaypoint }) => {
  * Complete rebuild - Zero glassmorphism, 100% tactical C4ISR interface
  */
 export const MissionPlanner = () => {
+  const location = useLocation();
+  
   // Mission Parameters
   const [missionName, setMissionName] = useState('Operation Bay Guardian');
-  const [missionType, setMissionType] = useState('reconnaissance');
+  const [missionType, setMissionType] = useState('Reconnaissance');
   const [threatLevel, setThreatLevel] = useState('medium');
   const [assetType, setAssetType] = useState('uav');
   const [droneCount, setDroneCount] = useState(2);
@@ -203,6 +206,19 @@ export const MissionPlanner = () => {
     
     loadGraph();
   }, []);
+  
+  // Load preset from CommandPalette navigation
+  useEffect(() => {
+    if (location.state?.preset) {
+      const presetKey = location.state.preset;
+      if (SCENARIOS[presetKey]) {
+        console.log('[MissionPlanner] Loading preset:', presetKey);
+        loadScenario(presetKey);
+        // Clear state to prevent reload on future navigations
+        window.history.replaceState({}, document.title);
+      }
+    }
+  }, [location.state]);
   
   // Auto-fetch weather & route analysis when waypoints change
   useEffect(() => {
@@ -295,65 +311,114 @@ export const MissionPlanner = () => {
     };
     
     try {
-      const cleanup = await streamMission(payload, (event) => {
-        console.log('[SSE Event]:', event);
-        
-        // Update node state - map backend status to TacticalGraphNode status
-        if (event.current_node) {
-          let uiStatus = 'IDLE';
-          const backendStatus = event.status || 'running';
+      const cleanup = await streamMission(
+        payload,
+        (event) => {
+          console.log('[Mission] SSE Event:', event);
           
-          if (backendStatus === 'running' || backendStatus === 'in_progress') {
-            uiStatus = 'RUNNING';
-          } else if (backendStatus === 'completed' || backendStatus === 'done') {
-            uiStatus = 'DONE';
-          } else if (backendStatus === 'awaiting_approval' || backendStatus === 'interrupt') {
-            uiStatus = 'AUTH_HOLD';
-          } else if (backendStatus === 'replan') {
-            uiStatus = 'REPLAN';
-          } else if (backendStatus === 'error' || backendStatus === 'failed') {
-            uiStatus = 'ERROR';
+          // Handle different event types
+          if (event.type === 'start') {
+            setThreadId(event.thread_id);
+            setExecutionTrace(prev => [...prev, `[START] Mission ${event.mission_name} initiated (Thread: ${event.thread_id})`]);
           }
           
-          setNodeStates(prev => ({
-            ...prev,
-            [event.current_node]: uiStatus
-          }));
-        }
-        
-        // Handle execution trace
-        if (event.execution_trace) {
-          setExecutionTrace(event.execution_trace);
-        }
-        
-        // Handle RAG citations
-        if (event.rag_citations) {
-          setSopCitations(event.rag_citations);
-        }
-        
-        // Handle ML report
-        if (event.maintenance_report) {
-          setMlReport(event.maintenance_report);
-        }
-        
-        // Handle HITL interrupt
-        if (event.interrupt_required || event.status === 'awaiting_approval') {
-          setApprovalPayload(event.interrupt_payload || event);
-          setThreadId(event.thread_id);
-          setShowApprovalModal(true);
-        }
-        
-        // Handle final brief
-        if (event.final_brief) {
-          setFinalBrief(event.final_brief);
+          else if (event.type === 'node_update') {
+            const nodeName = event.node;
+            const nodeStatus = event.status || 'completed';
+            
+            // Map to TacticalGraphNode status
+            let uiStatus = 'DONE';
+            if (nodeStatus === 'running' || nodeStatus === 'in_progress') {
+              uiStatus = 'RUNNING';
+            } else if (nodeStatus === 'completed' || nodeStatus === 'done') {
+              uiStatus = 'DONE';
+            }
+            
+            // Update node state
+            setNodeStates(prev => ({
+              ...prev,
+              [nodeName]: uiStatus
+            }));
+            
+            // Predict next node and mark it as RUNNING (for live progress during 3-5s Gemini calls)
+            // Simple heuristic: if a node completes, mark its first successor as RUNNING
+            const nodeIndex = graphNodes.findIndex(n => n.id === nodeName);
+            if (nodeIndex !== -1 && nodeIndex < graphNodes.length - 1) {
+              const nextNode = graphNodes[nodeIndex + 1];
+              if (nextNode && nextNode.id !== 'commander_approval') {
+                setNodeStates(prev => ({
+                  ...prev,
+                  [nextNode.id]: 'RUNNING'
+                }));
+              }
+            }
+            
+            // Update execution trace
+            if (event.trace && Array.isArray(event.trace)) {
+              setExecutionTrace(prev => [...prev, ...event.trace]);
+            }
+            
+            // Update state tabs
+            if (event.state) {
+              // SOP Citations
+              if (event.state.rag_citations) {
+                setSopCitations(event.state.rag_citations);
+              }
+              
+              // ML Fleet Check
+              if (event.state.maintenance_report) {
+                setMlReport(event.state.maintenance_report);
+              }
+              
+              // Final Brief
+              if (event.state.supervisor_brief) {
+                setFinalBrief(event.state.supervisor_brief);
+              }
+            }
+          }
+          
+          else if (event.type === 'interrupt_required') {
+            // HITL Approval Required
+            setThreadId(event.thread_id);
+            setApprovalPayload(event.payload);
+            
+            // Highlight commander_approval node
+            setNodeStates(prev => ({
+              ...prev,
+              [event.node || 'commander_approval']: 'AUTH_HOLD'
+            }));
+            
+            // Stop streaming flag and show modal
+            setIsStreaming(false);
+            setShowApprovalModal(true);
+            
+            setExecutionTrace(prev => [...prev, `[INTERRUPT] Mission paused for Commander approval`]);
+          }
+          
+          else if (event.type === 'complete') {
+            // Mission completed
+            if (event.final_brief) {
+              setFinalBrief(event.final_brief);
+            }
+            if (event.mission_id) {
+              setExecutionTrace(prev => [...prev, `[COMPLETE] Mission saved with ID=${event.mission_id}`]);
+            }
+            setIsStreaming(false);
+          }
+          
+          else if (event.type === 'error') {
+            // Error occurred
+            setExecutionTrace(prev => [...prev, `[ERROR] ${event.message}`]);
+            setIsStreaming(false);
+            alert(`Mission error: ${event.message}`);
+          }
+        },
+        () => {
+          // onDone callback - ALWAYS called in finally block
+          console.log('[Mission] Stream completed or aborted');
           setIsStreaming(false);
         }
-        
-        // Handle completion
-        if (event.status === 'completed' || event.status === 'failed') {
-          setIsStreaming(false);
-        }
-      });
+      );
       
       setStreamCleanup(() => cleanup);
       
@@ -370,10 +435,29 @@ export const MissionPlanner = () => {
     
     try {
       setShowApprovalModal(false);
-      await resumeMission(threadId, 'approve', commanderNote);
-      // Stream will continue automatically
+      setIsStreaming(true); // Resume streaming state
+      
+      const result = await resumeMission(threadId, 'approve', commanderNote);
+      
+      // Resume successful - populate final brief and mark complete
+      if (result.supervisor_brief) {
+        setFinalBrief(result.supervisor_brief);
+        setExecutionTrace(prev => [...prev, `[APPROVED] Commander authorized mission continuation`, ...result.execution_trace]);
+        
+        // Mark commander_approval, resource_optimizer, and final_brief nodes as DONE
+        setNodeStates(prev => ({
+          ...prev,
+          'commander_approval': 'DONE',
+          'resource_optimizer': 'DONE',
+          'final_brief': 'DONE'
+        }));
+      }
+      
+      setIsStreaming(false);
+      
     } catch (err) {
       console.error('Failed to resume mission:', err);
+      setIsStreaming(false);
       alert('Failed to resume mission: ' + err.message);
     }
   };
@@ -384,6 +468,15 @@ export const MissionPlanner = () => {
     try {
       setShowApprovalModal(false);
       await resumeMission(threadId, 'abort', commanderNote);
+      
+      setExecutionTrace(prev => [...prev, `[ABORTED] Commander aborted mission: ${commanderNote}`]);
+      
+      // Mark commander_approval node as ERROR (aborted state)
+      setNodeStates(prev => ({
+        ...prev,
+        'commander_approval': 'ERROR'
+      }));
+      
       setIsStreaming(false);
       
       if (streamCleanup) {
@@ -391,6 +484,7 @@ export const MissionPlanner = () => {
       }
     } catch (err) {
       console.error('Failed to abort mission:', err);
+      setIsStreaming(false);
       alert('Failed to abort mission: ' + err.message);
     }
   };
@@ -621,10 +715,10 @@ export const MissionPlanner = () => {
                   disabled={isStreaming}
                   className="w-full"
                 >
-                  <option value="reconnaissance">Reconnaissance</option>
-                  <option value="surveillance">Surveillance</option>
-                  <option value="patrol">Patrol</option>
-                  <option value="search_rescue">Search & Rescue</option>
+                  <option value="Reconnaissance">Reconnaissance</option>
+                  <option value="Surveillance">Surveillance</option>
+                  <option value="Patrol">Patrol</option>
+                  <option value="Search & Rescue">Search & Rescue</option>
                 </Select>
               </div>
               
@@ -713,7 +807,7 @@ export const MissionPlanner = () => {
                 <TabsTrigger value="brief">Command Brief</TabsTrigger>
               </TabsList>
               
-              <TabsContent value="trace" className="flex-1 overflow-auto px-4">
+              <TabsContent value="trace" className="h-64 overflow-y-auto px-4">
                 <div className="space-y-1 font-mono text-xs text-text-secondary">
                   {executionTrace.length === 0 ? (
                     <p className="text-text-muted">Awaiting mission launch...</p>
@@ -725,7 +819,7 @@ export const MissionPlanner = () => {
                 </div>
               </TabsContent>
               
-              <TabsContent value="sops" className="flex-1 overflow-auto px-4">
+              <TabsContent value="sops" className="h-64 overflow-y-auto px-4">
                 {sopCitations.length === 0 ? (
                   <p className="text-text-muted text-sm">No doctrine citations yet...</p>
                 ) : (
@@ -742,7 +836,7 @@ export const MissionPlanner = () => {
                 )}
               </TabsContent>
               
-              <TabsContent value="ml" className="flex-1 overflow-auto px-4">
+              <TabsContent value="ml" className="h-64 overflow-y-auto px-4">
                 {!mlReport ? (
                   <p className="text-text-muted text-sm">No ML report yet...</p>
                 ) : (
@@ -760,7 +854,7 @@ export const MissionPlanner = () => {
                 )}
               </TabsContent>
               
-              <TabsContent value="brief" className="flex-1 overflow-auto px-4">
+              <TabsContent value="brief" className="h-64 overflow-y-auto px-4">
                 {!finalBrief ? (
                   <p className="text-text-muted text-sm">Awaiting final brief...</p>
                 ) : (

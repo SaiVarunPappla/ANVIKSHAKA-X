@@ -25,26 +25,23 @@ export default function CommandPalette({ isOpen, onClose }) {
   const inputRef = useRef(null);
 
   const commands = [
-    // Navigation
-    { id: 'nav-dashboard', icon: Home, label: 'Dashboard', action: () => navigate('/') },
-    { id: 'nav-mission', icon: Compass, label: 'Command Center - Mission Planner', action: () => navigate('/mission-planner') },
-    { id: 'nav-fleet', icon: Wrench, label: 'Fleet & ML Maintenance', action: () => navigate('/maintenance') },
-    { id: 'nav-doctrine', icon: BookOpen, label: 'Doctrine Vault - Hybrid RAG', action: () => navigate('/doctrine-vault') },
+    // Navigation (match App.jsx routes exactly)
+    { id: 'nav-mission', icon: Compass, label: 'Command Center - Mission Planner', action: () => navigate('/') },
+    { id: 'nav-dashboard', icon: Home, label: 'Dashboard', action: () => navigate('/dashboard') },
+    { id: 'nav-fleet', icon: Wrench, label: 'Fleet & ML Maintenance', action: () => navigate('/fleet') },
+    { id: 'nav-doctrine', icon: BookOpen, label: 'Doctrine Vault - Hybrid RAG', action: () => navigate('/doctrine') },
     { id: 'nav-analytics', icon: BarChart3, label: 'Analytics & Intel', action: () => navigate('/analytics') },
     { id: 'nav-chat', icon: MessageSquare, label: 'Tactical Chat', action: () => navigate('/chat') },
     
-    // Quick Actions
+    // Quick Actions with preset state
     { id: 'mission-coastal', icon: Navigation, label: 'Launch Coastal Patrol Mission', action: () => {
-      navigate('/mission-planner');
-      // TODO: Auto-populate preset
+      navigate('/', { state: { preset: 'coastal' } });
     }},
     { id: 'mission-deep', icon: Radar, label: 'Launch Deep Sea High-Risk Mission', action: () => {
-      navigate('/mission-planner');
-      // TODO: Auto-populate preset
+      navigate('/', { state: { preset: 'deepSea' } });
     }},
     { id: 'fleet-scan', icon: Search, label: 'Run ML Fleet Scan', action: () => {
-      navigate('/maintenance');
-      // TODO: Trigger scan
+      navigate('/fleet', { state: { triggerScan: true } });
     }}
   ];
 

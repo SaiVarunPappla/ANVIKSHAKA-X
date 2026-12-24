@@ -128,7 +128,9 @@ export const CommanderApprovalModal = ({ open, payload, onApprove, onAbort }) =>
                       <p className="text-text-muted font-mono">
                         {cit.source} § {cit.section}
                       </p>
-                      <p className="text-text-primary mt-1">{cit.text}</p>
+                      <p className="text-text-primary mt-1">
+                        {cit.text?.replace(/^#{1,3}\s+/gm, '').replace(/\*\*/g, '')}
+                      </p>
                     </div>
                   ))}
                 </div>

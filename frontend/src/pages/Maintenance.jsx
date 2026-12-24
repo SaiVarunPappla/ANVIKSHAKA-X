@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { useLocation } from 'react-router-dom';
 import { Card, CardHeader, CardTitle, CardContent } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { Badge } from '../components/ui/Badge';
@@ -21,6 +22,7 @@ import api from '../lib/api';
  * Wired to live RandomForestClassifier ML model
  */
 export default function Maintenance() {
+  const location = useLocation();
   const [assets, setAssets] = useState([]);
   const [predictions, setPredictions] = useState(null);
   const [mergedData, setMergedData] = useState([]);
@@ -38,6 +40,14 @@ export default function Maintenance() {
       loadAssetsAndScan();
     }
   }, []);
+  
+  // Handle triggerScan from CommandPalette
+  useEffect(() => {
+    if (location.state?.triggerScan && !scanning) {
+      runFleetScan();
+      window.history.replaceState({}, document.title);
+    }
+  }, [location.state]);
   
   const loadAssetsAndScan = async () => {
     setLoading(true);

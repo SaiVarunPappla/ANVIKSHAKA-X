@@ -28,13 +28,23 @@ async def chat(payload: ChatRequest, db: Session = Depends(get_db)):
     tactical_context = []
     
     try:
-        # 1. Recent missions summary
-        from models import Mission
-        recent_missions = db.query(Mission).order_by(Mission.created_at.desc()).limit(5).all()
+        # 1. Recent missions summary with risk scores
+        from models import Mission, RiskAssessment
+        recent_missions = (
+            db.query(Mission, RiskAssessment)
+            .outerjoin(RiskAssessment, Mission.id == RiskAssessment.mission_id)
+            .order_by(Mission.created_at.desc())
+            .limit(5)
+            .all()
+        )
+        
         if recent_missions:
             tactical_context.append("RECENT MISSIONS:")
-            for m in recent_missions:
-                tactical_context.append(f"- {m.name} ({m.mission_type}): Risk {getattr(m, 'risk_score', 'N/A')}, Status {m.status}")
+            for mission, risk in recent_missions:
+                risk_score = f"{risk.risk_score:.0f}/100" if risk else "N/A"
+                tactical_context.append(
+                    f"- {mission.name} ({mission.mission_type}): Risk {risk_score}, Status {mission.status}"
+                )
         
         # 2. Asset health summary
         from models import Asset
