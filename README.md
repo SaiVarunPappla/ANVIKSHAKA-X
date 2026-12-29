@@ -4,7 +4,7 @@
 
 ANVIKSHAKA-X V2 is a stateful, multi-agent AI system built for autonomous maritime mission planning, risk assessment, and fleet maintenance analytics. It combines LangGraph orchestration, hybrid RAG with PostgreSQL pgvector, RandomForest ML predictive maintenance, live marine telemetry, and a React C4ISR tactical interface—deployed live on Vercel with Neon PostgreSQL.
 
-This is not a simple LLM wrapper. It's a production-ready demonstration of **modern AI engineering principles**: stateful agentic workflows with human-in-the-loop authorization gates, self-correcting feedback loops, hybrid semantic + keyword search, real-time streaming execution traces, and transparent ML explainability—all running on serverless infrastructure.
+This is not a simple LLM wrapper. It's a production-ready demonstration of **modern AI engineering principles**: stateful agentic workflows with human-in-the-loop authorization gates, self-correcting feedback loops, hybrid semantic + keyword search, real-time streaming execution traces, and transparent ML explainability-all running on serverless infrastructure.
 
 ---
 
@@ -31,7 +31,7 @@ This is not a simple LLM wrapper. It's a production-ready demonstration of **mod
 
 ## What ANVIKSHAKA-X Does
 
-ANVIKSHAKA-X V2 is a **Command, Control, Communications, Computers, Intelligence, Surveillance, and Reconnaissance (C4ISR)** platform designed for autonomous naval operations. It orchestrates multi-agent AI workflows to plan missions, assess risk, predict maintenance needs, and brief commanders—all backed by real-time marine weather, naval SOPs, and ML-driven asset analytics.
+ANVIKSHAKA-X V2 is a **Command, Control, Communications, Computers, Intelligence, Surveillance, and Reconnaissance (C4ISR)** platform designed for autonomous naval operations. It orchestrates multi-agent AI workflows to plan missions, assess risk, predict maintenance needs, and brief commanders-all backed by real-time marine weather, naval SOPs, and ML-driven asset analytics.
 
 ### Key Capabilities
 
