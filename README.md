@@ -25,7 +25,6 @@ This is not a simple LLM wrapper. It's a production-ready demonstration of **mod
 
 - **Frontend**: [https://anvikshaka-x-frontend.vercel.app](https://anvikshaka-x-frontend.vercel.app)
 - **Backend API**: [https://anvikshaka-x-backend.vercel.app/docs](https://anvikshaka-x-backend.vercel.app/docs) (FastAPI Swagger)
-- **GitHub Repository**: [https://github.com/SaiVarunPappla/ANVIKSHAKA-X](https://github.com/SaiVarunPappla/ANVIKSHAKA-X)
 
 ---
 
