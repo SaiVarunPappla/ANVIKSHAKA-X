@@ -12,9 +12,43 @@ Pydantic v2 request / response schemas for every API endpoint.
 
 from datetime import datetime
 
-from typing import List, Optional, Any
+from typing import List, Optional, Any, Dict
 
 from pydantic import BaseModel, Field
+
+
+
+
+
+# -------------------------------------------------------------------
+
+# Chat schemas
+
+# -------------------------------------------------------------------
+
+class ChatRequest(BaseModel):
+
+   message: str = Field(..., min_length=1)
+
+   depth: Optional[str] = Field(default="clever")  # swift / clever / deep
+
+   history: Optional[List[Dict[str, str]]] = Field(default_factory=list)  # Last 8 turns
+
+   attachments: Optional[List[Dict[str, str]]] = Field(default_factory=list)  # {name, text}
+
+
+
+class ChatResponse(BaseModel):
+
+   response: str
+
+   model: str
+
+   ai_powered: bool
+
+   provider: str
+
+   fallback_reason: Optional[str] = None
 
 
 

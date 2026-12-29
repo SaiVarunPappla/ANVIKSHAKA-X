@@ -61,7 +61,22 @@ async def get_dashboard(db: Session = Depends(get_db)):
         ).limit(total_assets).all()
         assets_needing_maint = sum(1 for p in latest_preds if p.risk_level in ("high", "critical"))
 
-        # --- Mission success by type (last 5) ---
+        # --- Mission distribution across ALL missions (grouped by type) ---
+        # Query ALL missions and group by normalized mission_type (Title Case)
+        all_missions = db.query(Mission).all()
+        mission_distribution = {}
+        for m in all_missions:
+            # Normalize to Title Case for consistency
+            mission_type_normalized = m.mission_type.title()
+            mission_distribution[mission_type_normalized] = mission_distribution.get(mission_type_normalized, 0) + 1
+        
+        # Convert to list format for frontend
+        mission_distribution_list = [
+            {"type": k, "count": v}
+            for k, v in mission_distribution.items()
+        ]
+        
+        # --- Mission success by type (last 5 for compatibility) ---
         mission_types = {}
         for m in recent[:5]:
             ra = db.query(RiskAssessment).filter(RiskAssessment.mission_id == m.id).first()
@@ -108,6 +123,7 @@ async def get_dashboard(db: Session = Depends(get_db)):
             "assets_needing_maintenance": assets_needing_maint,
             "total_assets": total_assets,
             "recent_missions": recent_missions,
+            "mission_distribution": mission_distribution_list,  # NEW: All missions grouped by type
             "mission_success_by_type": success_by_type,
             "fleet_health_trend": trend,
         }
@@ -126,6 +142,7 @@ async def get_dashboard(db: Session = Depends(get_db)):
             "assets_needing_maintenance": 0,
             "total_assets": 0,
             "recent_missions": [],
+            "mission_distribution": [],
             "mission_success_by_type": [],
             "fleet_health_trend": [],
             "error": str(e),

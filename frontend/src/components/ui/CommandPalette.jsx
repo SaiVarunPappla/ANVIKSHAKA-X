@@ -12,6 +12,7 @@ import {
   Radar,
   X
 } from 'lucide-react';
+import AnimatedList from './AnimatedList';
 
 /**
  * CommandPalette - Global keyboard-driven tactical command palette (Ctrl+K / Cmd+K)
@@ -26,7 +27,8 @@ export default function CommandPalette({ isOpen, onClose }) {
 
   const commands = [
     // Navigation (match App.jsx routes exactly)
-    { id: 'nav-mission', icon: Compass, label: 'Command Center - Mission Planner', action: () => navigate('/') },
+    { id: 'nav-overview', icon: Home, label: 'Overview - Entry Hero', action: () => navigate('/') },
+    { id: 'nav-mission', icon: Compass, label: 'Command Center - Mission Planner', action: () => navigate('/command') },
     { id: 'nav-dashboard', icon: Home, label: 'Dashboard', action: () => navigate('/dashboard') },
     { id: 'nav-fleet', icon: Wrench, label: 'Fleet & ML Maintenance', action: () => navigate('/fleet') },
     { id: 'nav-doctrine', icon: BookOpen, label: 'Doctrine Vault - Hybrid RAG', action: () => navigate('/doctrine') },
@@ -35,10 +37,10 @@ export default function CommandPalette({ isOpen, onClose }) {
     
     // Quick Actions with preset state
     { id: 'mission-coastal', icon: Navigation, label: 'Launch Coastal Patrol Mission', action: () => {
-      navigate('/', { state: { preset: 'coastal' } });
+      navigate('/command', { state: { preset: 'coastal' } });
     }},
     { id: 'mission-deep', icon: Radar, label: 'Launch Deep Sea High-Risk Mission', action: () => {
-      navigate('/', { state: { preset: 'deepSea' } });
+      navigate('/command', { state: { preset: 'deepSea' } });
     }},
     { id: 'fleet-scan', icon: Search, label: 'Run ML Fleet Scan', action: () => {
       navigate('/fleet', { state: { triggerScan: true } });
@@ -64,10 +66,10 @@ export default function CommandPalette({ isOpen, onClose }) {
   const handleKeyDown = (e) => {
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      setSelectedIndex((prev) => (prev + 1) % filteredCommands.length);
+      setSelectedIndex((prev) => Math.min(prev + 1, filteredCommands.length - 1));
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
-      setSelectedIndex((prev) => (prev - 1 + filteredCommands.length) % filteredCommands.length);
+      setSelectedIndex((prev) => Math.max(prev - 1, 0));
     } else if (e.key === 'Enter') {
       e.preventDefault();
       if (filteredCommands[selectedIndex]) {
@@ -83,11 +85,11 @@ export default function CommandPalette({ isOpen, onClose }) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center pt-[15vh] bg-black/60 backdrop-blur-sm"
+      className="fixed inset-0 z-[1300] flex items-start justify-center pt-[15vh] bg-black/60 backdrop-blur-sm"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-2xl bg-[#070B0A] border border-[#223830] rounded-lg shadow-2xl"
+        className="w-full max-w-2xl bg-[#070B0A] border border-[#223830] rounded-lg shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Search Input */}
@@ -110,37 +112,32 @@ export default function CommandPalette({ isOpen, onClose }) {
           </button>
         </div>
 
-        {/* Command List */}
-        <div className="max-h-[60vh] overflow-y-auto">
-          {filteredCommands.length === 0 ? (
-            <div className="px-4 py-8 text-center text-gray-500 font-['Geist']">
-              No commands found
-            </div>
-          ) : (
-            <div className="py-2">
-              {filteredCommands.map((cmd, index) => {
-                const Icon = cmd.icon;
-                return (
-                  <button
-                    key={cmd.id}
-                    onClick={() => {
-                      cmd.action();
-                      onClose();
-                    }}
-                    className={`w-full flex items-center gap-3 px-4 py-3 text-left transition-colors font-['Geist'] ${
-                      index === selectedIndex
-                        ? 'bg-[#1B3B31] text-[#2DD4BF]'
-                        : 'text-gray-300 hover:bg-[#0E1513]'
-                    }`}
-                  >
-                    <Icon className="w-5 h-5 flex-shrink-0" />
-                    <span>{cmd.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
+        {/* Command List with AnimatedList */}
+        <AnimatedList
+          items={filteredCommands}
+          selectedIndex={selectedIndex}
+          onSelectedIndexChange={setSelectedIndex}
+          animation="pop"
+          accentColor="#2DD4BF"
+          frame={false}
+          width="100%"
+          maxHeight={560}
+          renderItem={(cmd, isSelected) => {
+            const Icon = cmd.icon;
+            return (
+              <div
+                onClick={() => {
+                  cmd.action();
+                  onClose();
+                }}
+                className="flex items-center gap-3 w-full"
+              >
+                <Icon className="w-5 h-5 flex-shrink-0 text-tactical-sonar-teal" />
+                <span className="font-mono text-sm text-text-primary">{cmd.label}</span>
+              </div>
+            );
+          }}
+        />
 
         {/* Footer Hint */}
         <div className="px-4 py-2 border-t border-[#223830] flex items-center gap-4 text-xs text-gray-500 font-['Geist_Mono']">

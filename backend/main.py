@@ -4,7 +4,7 @@ main.py
 FastAPI application entry point for ANVIKSHAKA-X.
 """
 
-import os, sys, logging
+import os, sys, logging, httpx
 from datetime import datetime
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -180,7 +180,35 @@ async def health(test_ai: bool = False):
     try:
         base_agent = BaseAgent()
         ai_provider = base_agent.ai_provider
-        health_status["ai_provider"] = base_agent.get_ai_provider_name()
+        ai_provider_name = base_agent.get_ai_provider_name()
+        
+        # Build providers object with structured info
+        providers = {
+            "gemini_configured": bool(ai_provider.gemini_api_key) if hasattr(ai_provider, 'gemini_api_key') else False,
+            "openrouter_configured": bool(ai_provider.openrouter_api_key) if hasattr(ai_provider, 'openrouter_api_key') else False,
+            "groq_configured": bool(ai_provider.groq_api_key) if hasattr(ai_provider, 'groq_api_key') else False,
+            "ollama_reachable": False,
+            "ollama_model": None,
+            "active_provider": ai_provider_name,
+        }
+        
+        # Check Ollama reachability (fast probe, no hanging)
+        if hasattr(ai_provider, 'ollama_base_url') and hasattr(ai_provider, 'ollama_model'):
+            try:
+                probe_response = httpx.get(
+                    f"{ai_provider.ollama_base_url}/api/tags",
+                    timeout=1.5,
+                    follow_redirects=False
+                )
+                if probe_response.status_code == 200:
+                    providers["ollama_reachable"] = True
+                    providers["ollama_model"] = ai_provider.ollama_model
+                    providers["ollama_base_url"] = ai_provider.ollama_base_url
+            except (httpx.TimeoutException, httpx.ConnectError, httpx.HTTPError, Exception):
+                pass  # Ollama not reachable - leave as False
+        
+        health_status["providers"] = providers
+        health_status["ai_provider"] = ai_provider_name
         health_status["ai_available"] = base_agent.is_ai_available()
         health_status["ai_model"] = ai_provider.get_selected_model() if hasattr(ai_provider, 'get_selected_model') else None
         

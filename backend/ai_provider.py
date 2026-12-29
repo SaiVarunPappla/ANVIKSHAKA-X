@@ -106,7 +106,9 @@ class AIProvider:
         self.groq_model = os.getenv("GROQ_MODEL", DEFAULT_GROQ_MODEL)
         
         # Ollama config
+        self.ollama_base_url = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
         self.ollama_model = os.getenv("OLLAMA_MODEL", DEFAULT_OLLAMA_MODEL)
+        self.ollama_embed_model = os.getenv("OLLAMA_EMBED_MODEL", "nomic-embed-text")
         
         logger.info(f"[AI] ==================== AI PROVIDER INITIALIZATION ====================")
         logger.info(f"[AI] Provider type: {self.provider_type}")
@@ -131,7 +133,7 @@ class AIProvider:
         if self.groq_api_key:
             logger.info(f"[AI] Groq configured (model: {self.groq_model})")
         if OLLAMA_AVAILABLE:
-            logger.info(f"[AI] Ollama available (model: {self.ollama_model})")
+            logger.info(f"[AI] Ollama available (base: {self.ollama_base_url}, model: {self.ollama_model})")
         
         self._active_provider = None
         self._select_provider()
@@ -203,13 +205,20 @@ class AIProvider:
         return bool(self.groq_api_key)
     
     def _check_ollama(self) -> bool:
-        """Check if Ollama server is running."""
+        """Check if Ollama server is reachable via fast HTTP probe."""
         if not OLLAMA_AVAILABLE:
             return False
         try:
-            ollama.list()
-            return True
-        except:
+            # Fast reachability check - DO NOT hang on serverless/Vercel
+            response = httpx.get(
+                f"{self.ollama_base_url}/api/tags",
+                timeout=1.5,
+                follow_redirects=False
+            )
+            return response.status_code == 200
+        except (httpx.TimeoutException, httpx.ConnectError, httpx.HTTPError):
+            return False
+        except Exception:
             return False
     
     def get_active_provider(self) -> str:
@@ -434,26 +443,37 @@ class AIProvider:
             return ""
     
     def _call_ollama(self, system_prompt: str, user_prompt: str, max_tokens: Optional[int] = None) -> str:
-        """Call local Ollama LLM."""
+        """Call local Ollama LLM via REST API."""
         try:
-            logger.info(f"[AI/Ollama] Calling model '{self.ollama_model}'")
+            logger.info(f"[AI/Ollama] Calling model '{self.ollama_model}' at {self.ollama_base_url}")
             
-            options = {"keep_alive": "5m"}
-            if max_tokens:
-                options["num_predict"] = max_tokens
-            
-            response = ollama.chat(
-                model=self.ollama_model,
-                messages=[
+            payload = {
+                "model": self.ollama_model,
+                "messages": [
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": user_prompt}
                 ],
-                options=options
+                "stream": False,
+                "options": {
+                    "keep_alive": "5m",
+                    "num_predict": max_tokens if max_tokens else 1024
+                }
+            }
+            
+            response = httpx.post(
+                f"{self.ollama_base_url}/api/chat",
+                json=payload,
+                timeout=30.0
             )
             
-            content = response.get("message", {}).get("content", "").strip()
-            logger.info(f"[AI/Ollama] Response received: {len(content)} chars")
-            return content
+            if response.status_code == 200:
+                result = response.json()
+                content = result.get("message", {}).get("content", "").strip()
+                logger.info(f"[AI/Ollama] SUCCESS - Received {len(content)} chars")
+                return content
+            else:
+                logger.error(f"[AI/Ollama] Error {response.status_code}: {response.text[:200]}")
+                return ""
             
         except Exception as e:
             logger.error(f"[AI/Ollama] Call failed: {e}")
@@ -481,6 +501,7 @@ class AIProvider:
     def embed_text(self, text: str, dimensionality: int = 768) -> list[float]:
         """
         Generate embedding vector for a single text using modern Gemini SDK.
+        Falls back to Ollama if AI_PROVIDER=ollama and Gemini not configured.
         
         Args:
             text: Input text to embed
@@ -496,30 +517,65 @@ class AIProvider:
         768 dimensions is a balance between semantic expressiveness and storage efficiency.
         Each dimension captures different aspects of meaning (e.g., topic, sentiment, formality).
         """
-        if not GEMINI_AVAILABLE:
-            raise ValueError("Gemini SDK not available - install google-genai package")
+        # Try Gemini first if configured
+        if GEMINI_AVAILABLE and self.gemini_api_key and self.client:
+            try:
+                # Use modern embed_content API with model="gemini-embedding-001"
+                result = self.client.models.embed_content(
+                    model="gemini-embedding-001",
+                    contents=text,
+                    config=types.EmbedContentConfig(output_dimensionality=dimensionality)
+                )
+                
+                # Result structure: .embeddings[0].values
+                embedding = result.embeddings[0].values
+                logger.debug(f"[Embeddings/Gemini] Generated {len(embedding)}-dim vector for text ({len(text)} chars)")
+                return list(embedding)
+                
+            except Exception as e:
+                logger.error(f"[Embeddings/Gemini] Failed to generate embedding: {e}")
+                # Fall through to Ollama if available
         
-        try:
-            # Use modern embed_content API with model="gemini-embedding-001"
-            result = self.client.models.embed_content(
-                model="gemini-embedding-001",
-                contents=text,
-                config=types.EmbedContentConfig(output_dimensionality=dimensionality)
-            )
-            
-            # Result structure: .embeddings[0].values
-            embedding = result.embeddings[0].values
-            logger.debug(f"[Embeddings] Generated {len(embedding)}-dim vector for text ({len(text)} chars)")
-            return list(embedding)
-            
-        except Exception as e:
-            logger.error(f"[Embeddings] Failed to generate embedding: {e}")
-            raise ValueError(f"Embedding generation failed: {e}")
+        # Try Ollama if configured and available
+        if self.get_active_provider() == "ollama" and self._check_ollama():
+            try:
+                logger.info(f"[Embeddings/Ollama] Using model '{self.ollama_embed_model}'")
+                
+                payload = {
+                    "model": self.ollama_embed_model,
+                    "prompt": text
+                }
+                
+                response = httpx.post(
+                    f"{self.ollama_base_url}/api/embeddings",
+                    json=payload,
+                    timeout=15.0
+                )
+                
+                if response.status_code == 200:
+                    result = response.json()
+                    embedding = result.get("embedding", [])
+                    
+                    # Pad or truncate to target dimensionality if needed
+                    if len(embedding) < dimensionality:
+                        embedding = embedding + [0.0] * (dimensionality - len(embedding))
+                    elif len(embedding) > dimensionality:
+                        embedding = embedding[:dimensionality]
+                    
+                    logger.debug(f"[Embeddings/Ollama] Generated {len(embedding)}-dim vector")
+                    return embedding
+                else:
+                    logger.error(f"[Embeddings/Ollama] Error {response.status_code}: {response.text[:200]}")
+            except Exception as e:
+                logger.error(f"[Embeddings/Ollama] Failed: {e}")
+        
+        raise ValueError("Embedding generation failed: no provider available")
     
     def embed_batch(self, texts: list[str], dimensionality: int = 768) -> list[list[float]]:
         """
         Generate embedding vectors for multiple texts in one API call.
         More efficient than calling embed_text() repeatedly.
+        Falls back to Ollama if AI_PROVIDER=ollama and Gemini not configured.
         
         Args:
             texts: List of text strings to embed
@@ -532,31 +588,48 @@ class AIProvider:
         Batch processing reduces API latency and improves efficiency when
         indexing multiple document chunks. One API call vs. N separate calls.
         """
-        if not GEMINI_AVAILABLE:
-            raise ValueError("Gemini SDK not available - install google-genai package")
-        
         if not texts:
             return []
         
-        try:
-            logger.info(f"[Embeddings] Generating batch embeddings for {len(texts)} texts")
-            
-            # Use modern embed_content API with model="gemini-embedding-001"
-            result = self.client.models.embed_content(
-                model="gemini-embedding-001",
-                contents=texts,  # List of texts
-                config=types.EmbedContentConfig(output_dimensionality=dimensionality)
-            )
-            
-            # Extract embeddings from result
-            embeddings = [list(emb.values) for emb in result.embeddings]
-            
-            logger.info(f"[Embeddings] Successfully generated {len(embeddings)} embeddings")
-            return embeddings
-            
-        except Exception as e:
-            logger.error(f"[Embeddings] Batch embedding failed: {e}")
-            raise ValueError(f"Batch embedding failed: {e}")
+        # Try Gemini first if configured
+        if GEMINI_AVAILABLE and self.gemini_api_key and self.client:
+            try:
+                logger.info(f"[Embeddings/Gemini] Generating batch embeddings for {len(texts)} texts")
+                
+                # Use modern embed_content API with model="gemini-embedding-001"
+                result = self.client.models.embed_content(
+                    model="gemini-embedding-001",
+                    contents=texts,  # List of texts
+                    config=types.EmbedContentConfig(output_dimensionality=dimensionality)
+                )
+                
+                # Extract embeddings from result
+                embeddings = [list(emb.values) for emb in result.embeddings]
+                
+                logger.info(f"[Embeddings/Gemini] Successfully generated {len(embeddings)} embeddings")
+                return embeddings
+                
+            except Exception as e:
+                logger.error(f"[Embeddings/Gemini] Batch embedding failed: {e}")
+                # Fall through to Ollama if available
+        
+        # Try Ollama - loop through texts (Ollama doesn't support batch)
+        if self.get_active_provider() == "ollama" and self._check_ollama():
+            try:
+                logger.info(f"[Embeddings/Ollama] Generating {len(texts)} embeddings sequentially")
+                embeddings = []
+                
+                for text in texts:
+                    embedding = self.embed_text(text, dimensionality)
+                    embeddings.append(embedding)
+                
+                logger.info(f"[Embeddings/Ollama] Successfully generated {len(embeddings)} embeddings")
+                return embeddings
+                
+            except Exception as e:
+                logger.error(f"[Embeddings/Ollama] Batch embedding failed: {e}")
+        
+        raise ValueError("Batch embedding failed: no provider available")
 
 
 # Global AI provider instance

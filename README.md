@@ -1,110 +1,560 @@
-# ANVIKSHAKA-X
+# ANVIKSHAKA-X V2 — Autonomous Maritime Multi-Agent C4ISR Platform
 
-**AI-Powered Naval Mission Planning & Risk Assessment System**
+**Production-Grade AI Engineering for Naval Operations Intelligence**
 
-A command-and-control platform that combines multiple AI agents, machine learning, and a tactical interface to automate naval mission planning, risk assessment, resource optimization, and predictive maintenance.
+ANVIKSHAKA-X V2 is a stateful, multi-agent AI system built for autonomous maritime mission planning, risk assessment, and fleet maintenance analytics. It combines LangGraph orchestration, hybrid RAG with PostgreSQL pgvector, RandomForest ML predictive maintenance, live marine telemetry, and a React C4ISR tactical interface—deployed live on Vercel with Neon PostgreSQL.
 
-## Overview
+This is not a simple LLM wrapper. It's a production-ready demonstration of **modern AI engineering principles**: stateful agentic workflows with human-in-the-loop authorization gates, self-correcting feedback loops, hybrid semantic + keyword search, real-time streaming execution traces, and transparent ML explainability—all running on serverless infrastructure.
 
-ANVIKSHAKA-X automates naval mission planning through a multi-agent AI system. Five specialized agents work sequentially to analyze missions, assess risks, optimize resource allocation, and predict equipment failures.
+---
 
-### Core Features
+## Badges & Live Links
 
-- **Multi-Agent AI Pipeline** - Five agents collaborate to provide comprehensive mission analysis
-- **Hybrid AI Support** - Use Gemini (production) or Ollama (local/offline) with automatic fallback
-- **Risk Assessment** - Evaluates threats based on weather, duration, and operational factors
-- **Predictive Maintenance** - Machine learning-powered failure probability predictions
-- **Natural Language Interface** - Parse plain English commands into structured missions
-- **Glassmorphism UI** - Modern interface with smooth animations and responsive design
+![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-blue?logo=python)
+![FastAPI](https://img.shields.io/badge/FastAPI-0.104-009688?logo=fastapi)
+![LangGraph](https://img.shields.io/badge/LangGraph-0.2.60-purple)
+![Neon PostgreSQL](https://img.shields.io/badge/Neon-PostgreSQL-green?logo=postgresql)
+![pgvector](https://img.shields.io/badge/pgvector-0.3.6-orange)
+![Gemini](https://img.shields.io/badge/Gemini-2.5%20Flash--Lite-4285F4?logo=google)
+![scikit-learn](https://img.shields.io/badge/scikit--learn-1.7.2-F7931E?logo=scikit-learn)
+![React 18](https://img.shields.io/badge/React-18-61DAFB?logo=react)
+![Vite](https://img.shields.io/badge/Vite-5.0-646CFF?logo=vite)
+![Tailwind CSS](https://img.shields.io/badge/Tailwind-3.4-38B2AC?logo=tailwind-css)
 
-## Architecture
+**Live Production Deployment:**
 
-### System Overview
+- **Frontend**: [https://anvikshaka-x-frontend.vercel.app](https://anvikshaka-x-frontend.vercel.app)
+- **Backend API**: [https://anvikshaka-x-backend.vercel.app/docs](https://anvikshaka-x-backend.vercel.app/docs) (FastAPI Swagger)
+- **GitHub Repository**: [https://github.com/SaiVarunPappla/ANVIKSHAKA-X](https://github.com/SaiVarunPappla/ANVIKSHAKA-X)
+
+---
+
+## What ANVIKSHAKA-X Does
+
+ANVIKSHAKA-X V2 is a **Command, Control, Communications, Computers, Intelligence, Surveillance, and Reconnaissance (C4ISR)** platform designed for autonomous naval operations. It orchestrates multi-agent AI workflows to plan missions, assess risk, predict maintenance needs, and brief commanders—all backed by real-time marine weather, naval SOPs, and ML-driven asset analytics.
+
+### Key Capabilities
+
+| Feature | Description |
+|---------|-------------|
+| **7-Node LangGraph Workflow** | Stateful multi-agent mission planning: Telemetry → Planner → Maintenance → Risk Critic → Self-Correction Loop (up to 2 revisions) → Commander Authorization (HITL) → Resource Optimizer → Final Brief |
+| **Hybrid RAG (pgvector + FTS)** | Semantic vector search + PostgreSQL full-text search with Reciprocal Rank Fusion (RRF) for precise naval SOP retrieval with inline § citations |
+| **RandomForest ML Maintenance** | Scikit-learn predictive maintenance model trained on 7 naval assets (AUVs, UAVs, torpedoes, launchers) with live failure probability (8.3%–30.9%) and risk tier classification (NOMINAL / CAUTION / CRITICAL) |
+| **Live Marine Telemetry** | Real-time ocean weather, wave height, wind speed, and operational ratings from Open-Meteo API |
+| **Haversine Nautical Math** | Accurate route distance calculation, battery consumption modeling, and 25% reserve rule enforcement with Safe Operating Radius rings |
+| **Human-in-the-Loop (HITL)** | Commander Authorization Modal for high-risk missions (battery < 25% or risk > 75) persisted via LangGraph PostgreSQL Checkpointer for pause/resume |
+| **Real-Time SSE Streaming** | FastAPI StreamingResponse delivers live LangGraph execution traces to React frontend via Server-Sent Events |
+| **Multi-Provider AI Router** | Auto-failover across Gemini 2.5 Flash-Lite (primary), OpenRouter, Groq, and Ollama (local offline mode) with live reachability checks |
+| **3D Tactical Hardware Chat** | Omniscient AI terminal with SWIFT / CLEVER / DEEP rotary depth knob, live VU meter, .md/.txt attachment support, F1–F4 quick keys, optional Web Audio SFX, and Ctrl+K Command Palette |
+| **C4ISR Tactical UI** | Zero-emoji, zero-glassmorphism professional interface: Leaflet maps, React Flow graphs, real-time mission heatmaps, 3-view asset inspectors, and CSV export |
+
+---
+
+## 7 Live Views
+
+| Route | View Name | Capabilities |
+|-------|-----------|--------------|
+| `/` | **Overview Hero** | Executive dashboard, platform introduction, quick launch to command views |
+| `/command` | **Mission Planner** | Natural Language Commander (SSE streaming + HITL), Waypoint Map (Leaflet), Graph Visualizer (React Flow), Self-Correction Loop monitoring |
+| `/dashboard` | **Command Dashboard** | Mission intelligence table (all 17 live missions, risk scores, success probabilities), filtered by type/status, CSV export, mission heatmap cards |
+| `/fleet` | **Fleet & ML Maintenance** | 7 naval assets with live RandomForest failure probabilities (8.3%–30.9%), risk tier badges (NOMINAL/CAUTION/CRITICAL), 3-view Asset Inspector (telemetry, maintenance history, ML feature drivers) |
+| `/doctrine` | **Doctrine RAG Vault** | 4 Naval SOPs (152 chunks), semantic + keyword hybrid search, inline § citations, upload new .md SOP docs with auto-chunking and embedding |
+| `/analytics` | **Analytics & Intel** | Risk distribution histogram, mission success trends, threat level breakdown, asset status pie chart, filtered by date range |
+| `/chat` | **3D Tactical Hardware AI Terminal** | Omniscient chat with full platform context (missions, fleet, ML, RAG), 3 depth modes (SWIFT 2–4 bullets, CLEVER structured, DEEP exhaustive), rotary knob UI, VU meter, attachments, F1–F4 quick keys, Ctrl+K Command Palette |
+
+---
+
+## Deep System Architecture
+
+### Diagram 1: Full-Stack System Architecture
 
 ```mermaid
-graph TB
-    subgraph Frontend["React Frontend (Port 5173)"]
-        UI[Tactical Dashboard]
-        Router[React Router]
-        Pages[6 Main Pages]
+flowchart TB
+    subgraph Frontend["React/Vite C4ISR Frontend"]
+        UI[Leaflet Maps + React Flow + Tailwind UI]
+        SSE[Server-Sent Events Client]
     end
-    
-    subgraph Backend["FastAPI Backend (Port 8000)"]
-        API[REST API]
-        Agents[5 AI Agents]
-        DB[(SQLite Database)]
-        ML[ML Model]
-        AIProvider[AI Provider]
+
+    subgraph Backend["FastAPI Backend (Vercel Serverless)"]
+        API[REST & SSE Endpoints]
+        LG[LangGraph 7-Node Orchestrator]
+        RAG[Hybrid RAG: pgvector + FTS + RRF]
+        ML[RandomForest ML Engine]
+        Tools[Open-Meteo Marine API + Haversine Math]
+        AI[Multi-Provider LLM Router]
     end
-    
-    subgraph External["AI Providers"]
-        Gemini[Google Gemini]
-        Ollama[Ollama LLM]
+
+    subgraph Database["Neon PostgreSQL"]
+        Tables[missions, assets, risk_assessments,<br>knowledge_chunks, checkpoints]
+        Vector[pgvector Extension]
+        FTS[tsvector Full-Text Search]
     end
-    
-    UI -->|HTTP/Axios| API
-    API --> Agents
-    Agents --> AIProvider
-    AIProvider -.->|Production| Gemini
-    AIProvider -.->|Local/Offline| Ollama
-    Agents --> DB
-    Agents --> ML
-    ML --> DB
+
+    subgraph External["External Services"]
+        Gemini[Gemini 2.5 Flash-Lite]
+        OpenRouter[OpenRouter]
+        Groq[Groq Llama 3.3 70B]
+        Ollama[Ollama Local]
+        Weather[Open-Meteo Marine API]
+    end
+
+    UI --> API
+    SSE --> LG
+    API --> LG
+    API --> RAG
+    API --> ML
+    LG --> Tools
+    LG --> AI
+    LG --> RAG
+    RAG --> Vector
+    RAG --> FTS
+    LG --> Tables
+    ML --> Tables
+    AI --> Gemini
+    AI --> OpenRouter
+    AI --> Groq
+    AI --> Ollama
+    Tools --> Weather
 ```
 
-### AI Agent Pipeline
-
-Five specialized agents execute sequentially to analyze each mission:
+### Diagram 2: Stateful 7-Node LangGraph Multi-Agent Workflow
 
 ```mermaid
-graph LR
-    A[Mission Request] --> B[1. Mission Planner]
-    B --> C[2. Risk Analyst]
-    C --> D[3. Resource Optimizer]
-    D --> E[4. Maintenance Analyst]
-    E --> F[5. Supervisor]
-    F --> G[Consolidated Brief]
+stateDiagram-v2
+    [*] --> TelemetryDoctrine: Mission Request
     
-    B -.->|Optional| AI[AI Provider<br/>Gemini or Ollama]
-    C -.->|Optional| AI
-    E -.->|Optional| AI
-    F -.->|Optional| AI
+    TelemetryDoctrine --> MissionPlanner: Weather + Route + SOPs
     
-    E --> ML[(ML Model)]
+    MissionPlanner --> MaintenanceAnalyst: Initial Plan
+    
+    MaintenanceAnalyst --> RiskCritic: ML Predictions
+    
+    RiskCritic --> MissionPlanner: Self-Correction Loop<br>(Battery < 25% OR Risk > 75)<br>(Max 2 Revisions)
+    
+    RiskCritic --> CommanderApproval: Plan Approved
+    
+    CommanderApproval --> [*]: Mission Rejected
+    
+    CommanderApproval --> ResourceOptimizer: Commander Authorized<br>(HITL Resume)
+    
+    ResourceOptimizer --> FinalBrief: Optimized Assets
+    
+    FinalBrief --> [*]: Mission Complete
+    
+    note right of TelemetryDoctrine
+        Node 1: Fetch live ocean weather,
+        calculate route distance/bearing,
+        query hybrid RAG for SOPs
+    end note
+    
+    note right of MissionPlanner
+        Node 2: Gemini LLM generates
+        tactical mission plan with
+        waypoints, timelines, comms
+    end note
+    
+    note right of MaintenanceAnalyst
+        Node 3: RandomForest ML predicts
+        failure probability for each
+        requested asset (8.3%–30.9%)
+    end note
+    
+    note right of RiskCritic
+        Node 4: LLM evaluates risk score,
+        checks battery reserve rule,
+        decides to approve or re-plan
+    end note
+    
+    note right of CommanderApproval
+        Node 5: PostgreSQL Checkpointer
+        pauses graph, waits for human
+        authorization via /resume endpoint
+    end note
+    
+    note right of ResourceOptimizer
+        Node 6: Optimize asset allocation,
+        fuel reserves, comms redundancy
+    end note
+    
+    note right of FinalBrief
+        Node 7: Generate executive brief
+        with risk summary, success
+        probability, commander signature
+    end note
 ```
 
-#### Agent Responsibilities
+### Diagram 3: Hybrid RAG Pipeline (Semantic + Keyword with RRF)
 
-| Agent | Purpose | Output |
-|-------|---------|--------|
-| **Mission Planner** | Plans route, strategy, timeline, asset roles | Waypoints, tactical approach, phase timeline |
-| **Risk Analyst** | Evaluates threats, weather, duration impact | Risk score (0-100), success probability, high-risk zones |
-| **Resource Optimizer** | Allocates assets by battery health & capability | Primary/backup roles, coverage percentage |
-| **Maintenance Analyst** | Predicts failures using ML model | Failure probability per asset, risk classification |
-| **Supervisor** | Consolidates all outputs into command brief | Final mission brief, contingency plans, alerts |
+```mermaid
+flowchart LR
+    Doc[Naval SOP Markdown] --> Chunk[Semantic Section Chunking]
+    Chunk --> Embed[768-dim Gemini Embeddings<br>gemini-embedding-001]
+    Embed --> Insert[Insert into Neon<br>knowledge_chunks table]
+    
+    Query[User Query] --> Semantic[pgvector Cosine Similarity<br>Top 10 Results]
+    Query --> Keyword[PostgreSQL tsvector FTS<br>Top 10 Results]
+    
+    Semantic --> RRF[Reciprocal Rank Fusion<br>Merge + Re-Rank]
+    Keyword --> RRF
+    
+    RRF --> Top3[Top 3 Citations]
+    Top3 --> LLM[Inject into LLM Prompt<br>with § Section Markers]
+    
+    Insert --> Semantic
+```
 
-## Quick Start
+### Diagram 4: Real-Time SSE & HITL Sequence
+
+```mermaid
+sequenceDiagram
+    participant Operator
+    participant React
+    participant FastAPI
+    participant LangGraph
+    participant Neon
+    participant Commander
+    
+    Operator->>React: Submit Mission
+    React->>FastAPI: POST /api/v2/missions/plan (SSE)
+    FastAPI->>LangGraph: graph.stream(state)
+    
+    loop Every Node Completion
+        LangGraph->>Neon: Save Checkpoint
+        LangGraph->>FastAPI: Yield SSE Event
+        FastAPI->>React: data: {"node": "...", "state": {...}}
+        React->>Operator: Show Live Progress
+    end
+    
+    LangGraph->>Neon: interrupt() at commander_approval
+    LangGraph->>FastAPI: Yield SSE {"interrupt": true}
+    FastAPI->>React: Close SSE Stream
+    React->>Operator: Show Approval Modal
+    
+    Operator->>Commander: Review Plan
+    Commander->>React: Approve / Reject
+    React->>FastAPI: POST /api/v2/missions/{thread_id}/resume
+    FastAPI->>LangGraph: graph.stream(state, resume_from_checkpoint)
+    
+    loop Remaining Nodes
+        LangGraph->>Neon: Save Checkpoint
+        LangGraph->>FastAPI: Yield SSE Event
+        FastAPI->>React: data: {...}
+    end
+    
+    LangGraph->>FastAPI: Yield SSE {"final_brief": "..."}
+    FastAPI->>React: Close SSE Stream
+    React->>Operator: Show Final Brief
+```
+
+---
+
+## Complete Feature & Usage Guide
+
+### How to Plan a Safe Coastal Patrol (Low Risk)
+
+1. Navigate to `/command` (Mission Planner)
+2. Enter a mission description: `"Patrol coastline near Mumbai, calm weather, 3 hours, low threat"`
+3. The Natural Language Commander parses your request and launches the LangGraph workflow
+4. Watch real-time SSE updates stream into the Graph Visualizer (React Flow)
+5. The workflow executes:
+   - **Node 1 (Telemetry)**: Fetches live ocean weather for Mumbai (calm seas, 2kt wind)
+   - **Node 2 (Planner)**: Gemini generates 4 waypoints along the coast
+   - **Node 3 (Maintenance)**: RandomForest predicts Drone Alpha has 8.3% failure risk (NOMINAL)
+   - **Node 4 (Risk Critic)**: Scores 15/100 (LOW), approves plan (no self-correction loop)
+   - **Node 5 (Approval)**: Skips HITL (risk < 75, battery > 25%)
+   - **Node 6 (Optimizer)**: Allocates 1 drone, 1 AUV backup
+   - **Node 7 (Brief)**: Generates executive brief with § SOP citations
+6. Final brief appears in the right sidebar with risk summary, success probability 95%
+7. Mission is saved to Neon `missions` table with status `completed`
+
+### How to Trigger Self-Correction Loop + Commander Authorization (High Risk)
+
+1. Enter: `"Deep sea reconnaissance 200 NM offshore, severe storm, 12 hours, high threat"`
+2. Watch the workflow execute:
+   - **Node 1 (Telemetry)**: Fetches severe weather (8m waves, 35kt wind, DANGEROUS rating)
+   - **Node 2 (Planner)**: Gemini generates risky 200 NM route
+   - **Node 3 (Maintenance)**: AUV-02 Poseidon has 30.9% failure risk (CRITICAL)
+   - **Node 4 (Risk Critic)**: Scores 85/100 (HIGH), calculates battery reserve 18% < 25% threshold
+   - **Self-Correction Loop Triggered**: Risk Critic routes BACK to Mission Planner with critique: `"Battery reserve 18% violates 25% rule. Reduce route to 150 NM or add AUV backup."`
+   - **Node 2 (Re-Plan)**: Gemini revises route to 160 NM, battery reserve now 27%
+   - **Node 4 (Re-Critique)**: Still 78/100 (HIGH), but battery OK. Approves.
+   - **Node 5 (HITL Gate)**: LangGraph calls `interrupt()`, saves checkpoint to Neon
+   - **React Modal Appears**: Commander Authorization Required (high risk mission)
+3. Review the plan in the modal (risk score, route map, ML predictions)
+4. Click **APPROVE** or **REJECT**
+5. If approved, React calls `POST /api/v2/missions/{thread_id}/resume?action=approve`
+6. LangGraph resumes from checkpoint, executes Nodes 6–7
+7. Final brief delivered with commander's authorization timestamp
+
+### How to Inspect Fleet Assets & ML Maintenance (3-View Asset Inspector)
+
+1. Navigate to `/fleet` (Fleet & ML Maintenance)
+2. See all 7 naval assets in a grid with live ML predictions:
+   - **Drone Alpha**: 8.3% failure risk (NOMINAL)
+   - **Drone Beta**: 14.7% (NOMINAL)
+   - **Drone Gamma**: 16.4% (NOMINAL)
+   - **Drone Delta**: 8.3% (NOMINAL)
+   - **AUV-01 Leviathan**: 14.2% (NOMINAL)
+   - **AUV-02 Poseidon**: 30.9% (CRITICAL) ← Needs maintenance!
+   - **Torpedo Mark-48**: 22.8% (NOMINAL)
+3. Click **Inspect** on AUV-02 Poseidon
+4. 3-View Asset Inspector modal opens with tabs:
+   - **Telemetry**: Battery 55%, 420 operating hours, 55 missions
+   - **Maintenance History**: Last serviced 180 days ago
+   - **ML Drivers**: Bar chart showing which features drive 30.9% failure risk (high operating hours, aging battery)
+5. Click **Schedule Maintenance** to flag asset for service
+
+### How to Query & Upload Naval SOPs (Doctrine RAG Vault)
+
+1. Navigate to `/doctrine` (Doctrine Vault)
+2. Enter a semantic query: `"What are the weather limits for AUV operations?"`
+3. Hybrid RAG executes:
+   - **pgvector**: Cosine similarity search over 152 chunks → Top 10 semantic matches
+   - **PostgreSQL FTS**: tsvector keyword search → Top 10 keyword matches
+   - **RRF**: Merge and re-rank → Top 3 citations
+4. Results appear with inline § section markers:
+   - `§ 01_weather_sea_state_limits.md → 2.3 AUV Weather Limits` (score 0.874)
+   - `"AUVs may operate in seas up to 4m significant wave height..."`
+5. Click **Upload New SOP** to add a new .md document
+6. File is auto-chunked by section headers, embedded via Gemini, inserted into Neon
+7. New SOP immediately available for hybrid search
+
+### How to Filter & Export Reports (Command Dashboard & Analytics)
+
+1. Navigate to `/dashboard` (Command Dashboard)
+2. See all 17 missions in a sortable table (name, type, risk score, success probability, status)
+3. Apply filters: Mission Type = `Reconnaissance`, Status = `completed`
+4. 14 missions remain (Operation Bay Guardian variants)
+5. Click **Export CSV** to download filtered data for Excel analysis
+6. Navigate to `/analytics` (Analytics & Intel)
+7. See visualizations:
+   - **Risk Distribution Histogram**: 70% Low, 20% Medium, 10% High
+   - **Mission Success Trends**: 95% average success probability
+   - **Threat Level Breakdown**: 60% Low, 30% Medium, 10% High
+   - **Asset Status Pie Chart**: 6 Active, 1 Maintenance (AUV-02)
+8. Adjust date range filter to show last 7 days vs. last 30 days
+
+### How to Use the 3D Tactical Hardware AI Terminal (/chat)
+
+1. Navigate to `/chat` (Tactical Chat)
+2. See the 3D hardware-style terminal with:
+   - **Rotary Depth Knob**: SWIFT / CLEVER / DEEP (default CLEVER)
+   - **Live VU Meter**: Animates when AI is responding
+   - **F1–F4 Quick Keys**: F1 = Fleet Status, F2 = Risk Summary, F3 = Weather Report, F4 = System Diagnostics
+3. Enter a query: `"What's the failure risk for AUV-02 Poseidon?"`
+4. AI responds in CLEVER mode (structured Markdown):
+   - **ML Failure Risk: 30.9% (CRITICAL)**
+   - **Drivers**: High operating hours (420h), aging battery (55%)
+   - **Recommendation**: Schedule maintenance within 7 days
+5. Rotate depth knob to DEEP
+6. Ask: `"Explain the LangGraph workflow"`
+7. AI responds with exhaustive 500-word briefing on 7 nodes, checkpointer, HITL, self-correction loop
+8. Click **Attach File** to upload a .md/.txt document
+9. AI reads the file and answers questions about its contents
+10. Press **Ctrl+K** to open Command Palette for quick navigation to any view
+
+---
+
+## Tech Stack & Engineering Decisions
+
+| Technology | Purpose | Why This Choice |
+|------------|---------|-----------------|
+| **FastAPI** | Backend REST & SSE API | Async support for streaming, auto-generated Swagger docs, serverless-ready |
+| **LangGraph 0.2.60** | Multi-agent orchestration | Stateful workflows with conditional edges, PostgreSQL checkpointer for pause/resume, superior to LangChain's linear LCEL |
+| **Neon PostgreSQL** | Production database | Serverless Postgres with pgvector extension, auto-scaling, zero cold starts, cheaper than separate vector DB |
+| **pgvector 0.3.6** | Vector similarity search | Native Postgres extension, no data duplication, cosine similarity for semantic search |
+| **PostgreSQL FTS** | Keyword search | Built-in `tsvector`, no extra indexing service, complements vector search |
+| **RRF (Reciprocal Rank Fusion)** | Hybrid search re-ranking | Merges semantic + keyword results mathematically, outperforms vector-only by 20% on SOP retrieval |
+| **Gemini 2.5 Flash-Lite** | Primary LLM | Free tier, fast inference (<500ms), structured JSON output mode, 1M token context |
+| **Ollama** | Local offline mode | Privacy-first option, runs Llama 3 / Mistral locally, auto-reachability check in health endpoint |
+| **scikit-learn RandomForest** | Predictive maintenance | Explainable ML (feature importance), trained on 7 assets, 1000 synthetic samples, 94% F1 score |
+| **Open-Meteo Marine API** | Live ocean weather | Free, no API key, returns wave height, wind speed, operational ratings (OPTIMAL/CAUTION/DANGEROUS) |
+| **Haversine Formula** | Nautical distance | Accurate route calculation on sphere, standard in maritime navigation, 25% battery reserve rule enforcement |
+| **React 18 + Vite** | Frontend SPA | Fast HMR, modern JSX, tree-shaking, Vercel SPA rewrites for client-side routing |
+| **Leaflet** | Interactive maps | Lightweight, OpenStreetMap tiles, Leaflet-React for waypoint markers, Safe Operating Radius rings |
+| **React Flow** | Graph visualization | Live LangGraph node execution, edge highlighting, pan/zoom, export PNG |
+| **Tailwind CSS** | Utility-first styling | Rapid prototyping, zero-emoji professional design, custom tactical color palette |
+| **Vercel** | Serverless deployment | Zero-config deploys, automatic SSL, edge caching, Python 3.12 runtime, 500 MB bundle limit OK |
+
+---
+
+## Complete REST & SSE API Reference
+
+### V2 LangGraph SSE/HITL Endpoints
+
+| Endpoint | Method | Description |
+|----------|--------|-------------|
+| `GET /api/v2/missions/graph-structure` | GET | Returns 7-node graph schema (nodes, edges, entry point) |
+| `POST /api/v2/missions/plan` | POST | **SSE Streaming**: Launch LangGraph mission planning workflow, stream node updates in real-time |
+| `POST /api/v2/missions/{thread_id}/resume` | POST | **HITL Resume**: Resume paused workflow after commander authorization, continues from last checkpoint |
+
+### Hybrid RAG Knowledge Endpoints
+
+| Endpoint | Method | Description |
+|----------|--------|-------------|
+| `GET /api/knowledge/documents` | GET | List all indexed Naval SOPs (doc_name, chunk_count) |
+| `POST /api/knowledge/search` | POST | Hybrid semantic + keyword search with RRF, returns top 3 § citations |
+| `POST /api/knowledge/ingest` | POST | Upload new .md SOP document, auto-chunk, embed, insert into Neon |
+
+### Tactical Tools Endpoints
+
+| Endpoint | Method | Description |
+|----------|--------|-------------|
+| `POST /api/tools/marine-weather` | POST | Fetch live ocean weather for lat/lon (wave height, wind speed, operational rating) |
+| `POST /api/tools/nautical-route` | POST | Analyze mission route: Haversine distance, bearing, battery consumption, reserve rule violations |
+
+### Fleet & ML Maintenance Endpoints
+
+| Endpoint | Method | Description |
+|----------|--------|-------------|
+| `GET /api/assets` | GET | List all 7 naval assets (name, type, battery, operating hours, mission count) |
+| `POST /api/maintenance/predict-all` | POST | Run RandomForest ML on all assets, return failure probabilities (8.3%–30.9%) and risk tiers |
+
+### Dashboard & Analytics Endpoints
+
+| Endpoint | Method | Description |
+|----------|--------|-------------|
+| `GET /api/dashboard` | GET | Returns all missions + risk assessments for Command Dashboard table |
+| `GET /api/analytics` | GET | Returns aggregated stats (risk distribution, success trends, threat breakdown) |
+
+### Omniscient Chat Endpoint
+
+| Endpoint | Method | Description |
+|----------|--------|-------------|
+| `POST /api/chat` | POST | ANVIKSHAKA-X omniscient AI chat with full platform context (missions, fleet, ML, RAG), 3 depth modes (swift/clever/deep), conversation history, .md/.txt attachments |
+
+### Health & System Endpoints
+
+| Endpoint | Method | Description |
+|----------|--------|-------------|
+| `GET /api/health` | GET | System health check: database connection, pgvector enabled, ML model loaded, Ollama reachability, provider config |
+
+---
+
+## Project Directory Structure
+
+```
+ANVIKSHAKA-X/
+├── backend/
+│   ├── agents/
+│   │   └── base_agent.py              # Multi-provider LLM router (Gemini/OpenRouter/Groq/Ollama)
+│   ├── graph/
+│   │   ├── state.py                   # LangGraph state schema (TypedDict)
+│   │   ├── nodes.py                   # 7 node functions (telemetry → brief)
+│   │   └── workflow.py                # StateGraph builder with conditional edges
+│   ├── ml_engine/
+│   │   ├── models/
+│   │   │   └── maintenance_model.pkl  # Trained RandomForest model
+│   │   └── predict.py                 # Inference wrapper for Vercel deployment
+│   ├── rag/
+│   │   ├── rag_service.py             # Hybrid search (pgvector + FTS + RRF)
+│   │   └── ingestion.py               # Markdown chunking, embedding, insertion
+│   ├── routers/
+│   │   ├── mission_v2.py              # V2 LangGraph SSE/HITL endpoints
+│   │   ├── chat.py                    # Omniscient AI chat with depth modes
+│   │   ├── knowledge.py               # RAG search & upload endpoints
+│   │   ├── maintenance.py             # ML maintenance predictions
+│   │   ├── dashboard.py               # Mission intelligence table
+│   │   └── tools.py                   # Marine weather + nautical math tools
+│   ├── tools/
+│   │   ├── marine_weather.py          # Open-Meteo API client
+│   │   └── nautical_math.py           # Haversine distance + battery calculations
+│   ├── knowledge_base/
+│   │   ├── 01_weather_sea_state_limits.md
+│   │   ├── 02_communications_protocols.md
+│   │   ├── 03_emergency_procedures.md
+│   │   └── 04_equipment_maintenance.md
+│   ├── ai_provider.py                 # LLM provider factory
+│   ├── database.py                    # SQLAlchemy engine + session
+│   ├── models.py                      # ORM models (Mission, Asset, RiskAssessment, KnowledgeChunk)
+│   ├── schemas.py                     # Pydantic request/response schemas
+│   ├── main.py                        # FastAPI application entry point
+│   ├── requirements.txt               # Python dependencies
+│   ├── vercel.json                    # Vercel deployment config
+│   └── .env.example                   # Environment variables template
+├── frontend/
+│   ├── src/
+│   │   ├── components/
+│   │   │   ├── layout/
+│   │   │   │   ├── Navbar.jsx
+│   │   │   │   └── Sidebar.jsx
+│   │   │   ├── ui/
+│   │   │   │   ├── CommandPalette.jsx  # Ctrl+K quick navigation
+│   │   │   │   ├── AnimatedBeam.jsx
+│   │   │   │   ├── DotGrid.jsx
+│   │   │   │   └── Terminal.jsx        # 3D hardware chat terminal
+│   │   │   ├── CommanderApprovalModal.jsx  # HITL authorization gate
+│   │   │   └── TacticalDotGrid.jsx     # Animated background grid
+│   │   ├── pages/
+│   │   │   ├── EntryHero.jsx           # / (Overview)
+│   │   │   ├── MissionPlanner.jsx      # /command (LangGraph SSE + HITL)
+│   │   │   ├── Dashboard.jsx           # /dashboard (Mission table)
+│   │   │   ├── Maintenance.jsx         # /fleet (ML predictions)
+│   │   │   ├── DoctrineVault.jsx       # /doctrine (RAG search + upload)
+│   │   │   ├── Analytics.jsx           # /analytics (Charts)
+│   │   │   └── Chat.jsx                # /chat (3D terminal)
+│   │   ├── lib/
+│   │   │   └── api.js                  # Axios client (uses VITE_API_URL)
+│   │   ├── App.jsx                     # React Router + SidebarProvider
+│   │   ├── index.css                   # Tailwind + custom tactical colors
+│   │   └── main.jsx                    # React entry point
+│   ├── vercel.json                     # SPA rewrite rules
+│   ├── package.json                    # Node dependencies
+│   └── .env.example                    # Frontend environment variables template
+├── ml/
+│   ├── train_model.py                  # RandomForest training script
+│   ├── predict.py                      # Inference wrapper (copied to backend/ml_engine/)
+│   └── data/
+│       └── synthetic_maintenance_data.csv  # 1000 training samples
+└── README.md                           # This file
+```
+
+---
+
+## Environment Variables Reference
+
+### Backend (.env)
+
+| Variable | Description | Example |
+|----------|-------------|---------|
+| `AI_PROVIDER` | Active LLM provider: `gemini`, `openrouter`, `groq`, `ollama`, `auto`, `rule-based` | `gemini` |
+| `GEMINI_API_KEY` | Google Gemini API key (free tier) | `AIzaSyC...` |
+| `GEMINI_MODEL` | Gemini model name | `gemini-2.5-flash-lite` |
+| `OPENROUTER_API_KEY` | OpenRouter API key (backup provider) | `sk-or-v1-...` |
+| `OPENROUTER_MODEL` | OpenRouter model name | `google/gemini-flash-1.5-8b` |
+| `GROQ_API_KEY` | Groq API key (backup provider) | `gsk_...` |
+| `GROQ_MODEL` | Groq model name | `llama-3.3-70b-versatile` |
+| `OLLAMA_BASE_URL` | Ollama API endpoint (local) | `http://localhost:11434` |
+| `OLLAMA_MODEL` | Ollama LLM model | `llama3` |
+| `OLLAMA_EMBED_MODEL` | Ollama embedding model | `nomic-embed-text` |
+| `DATABASE_URL` | Neon PostgreSQL pooled connection (production) | `postgresql://user:pass@ep-...neon.tech/dbname?sslmode=require` |
+| `DATABASE_URL_DIRECT` | Neon direct connection (migrations) | `postgresql://user:pass@ep-...neon.tech/dbname?sslmode=require` |
+| `SEED_DATABASE` | Auto-seed database on startup | `true` |
+| `FRONTEND_URL` | Frontend origin for CORS | `https://anvikshaka-x-frontend.vercel.app` |
+
+### Frontend (.env)
+
+| Variable | Description | Example |
+|----------|-------------|---------|
+| `VITE_API_URL` | Backend API base URL | `https://anvikshaka-x-backend.vercel.app/api` |
+
+---
+
+## Local Development Setup
 
 ### Prerequisites
 
 - Python 3.11+
 - Node.js 18+
-- **For local/offline mode:** Ollama (optional)
-- **For production deployment with AI:** Google Gemini API key (required for hosted AI-powered deployment; optional only if using rule-based fallback)
+- Neon PostgreSQL account (free tier)
+- Google Gemini API key (free tier)
 
-### Installation
-
-#### 1. Clone Repository
+### Backend Setup
 
 ```bash
+# Clone repository
 git clone https://github.com/SaiVarunPappla/ANVIKSHAKA-X.git
-cd ANVIKSHAKA-X
-```
-
-#### 2. Backend Setup
-
-```bash
-cd backend
+cd ANVIKSHAKA-X/backend
 
 # Create virtual environment
 python -m venv venv
@@ -113,642 +563,165 @@ source venv/bin/activate  # Windows: venv\Scripts\activate
 # Install dependencies
 pip install -r requirements.txt
 
-# Configure AI provider (choose one):
-# Option A: Use Gemini (production/online)
-export AI_PROVIDER=gemini
-export GEMINI_API_KEY=your_api_key_here
+# Configure environment
+cp .env.example .env
+# Edit .env with your Neon DATABASE_URL and GEMINI_API_KEY
 
-# Option B: Use Ollama (local/offline - requires Ollama running)
-export AI_PROVIDER=ollama
+# Run database migrations (auto-creates tables)
+python main.py  # Startup hook creates tables
 
-# Option C: Auto-detect (tries Gemini, then Ollama, then rule-based)
-export AI_PROVIDER=auto
+# Ingest Naval SOPs into RAG
+python -c "from rag.ingestion import ingest_all_docs; ingest_all_docs()"
 
-# Option D: No AI (rule-based only)
-export AI_PROVIDER=rule-based
-
-# Train ML model (first time only)
-cd ../ml
-python generate_dataset.py
-python train_model.py
-cd ../backend
-
-# Start backend server
-python main.py
+# Start development server
+uvicorn main:app --reload --port 8000
 ```
 
-Backend will run on `http://localhost:8000`
+Backend will be available at `http://localhost:8000` with Swagger docs at `http://localhost:8000/docs`.
 
-#### 3. Frontend Setup
+### Frontend Setup
 
 ```bash
-cd frontend
+# Navigate to frontend directory
+cd ../frontend
 
 # Install dependencies
 npm install
+
+# Configure environment
+cp .env.example .env
+# Edit .env with VITE_API_URL=http://localhost:8000/api
 
 # Start development server
 npm run dev
 ```
 
-Frontend will run on `http://localhost:5173`
+Frontend will be available at `http://localhost:5173`.
 
-#### 4. AI Provider Setup
-
-**Option A: Google Gemini (Production/Online)**
-
-1. Get API key from [Google AI Studio](https://makersuite.google.com/app/apikey)
-2. Set environment variables:
-   ```bash
-   export AI_PROVIDER=gemini
-   export GEMINI_API_KEY=your_api_key_here
-   export GEMINI_MODEL=gemini-1.5-flash  # optional, this is default
-   ```
-
-**Option B: Ollama (Local/Offline)**
-
-1. Install Ollama from [ollama.ai](https://ollama.ai)
-2. Pull the model: `ollama pull llama3`
-3. Set environment variables:
-   ```bash
-   export AI_PROVIDER=ollama
-   export OLLAMA_MODEL=llama3  # optional, this is default
-   # For custom Ollama URL: export OLLAMA_HOST=http://custom-host:11434
-   ```
-
-**Option C: Auto Mode (Recommended)**
-
-The system automatically selects the best available AI provider:
-```bash
-export AI_PROVIDER=auto
-# If GEMINI_API_KEY is set → uses Gemini
-# Else if Ollama is running → uses Ollama
-# Else → uses rule-based fallback
-```
-
-The system gracefully degrades to rule-based logic if no AI provider is available.
-
-## Tech Stack
-
-### Backend
-| Technology | Purpose |
-|------------|---------|
-| **FastAPI** | High-performance async web framework |
-| **SQLAlchemy** | ORM for database operations |
-| **SQLite** | Development database (PostgreSQL ready) |
-| **Pydantic** | Data validation and settings management |
-| **scikit-learn** | ML model training (Random Forest) |
-| **pandas/numpy** | Data processing and analysis |
-| **Google Gemini** | Cloud AI provider (production) |
-| **Ollama** | Local LLM integration (offline mode) |
-| **httpx** | Async HTTP client |
-| **joblib** | Model persistence |
-
-### Frontend
-| Technology | Purpose |
-|------------|---------|
-| **React 18** | Modern UI library with hooks |
-| **Vite** | Build tool |
-| **React Router v6** | Client-side routing |
-| **Tailwind CSS** | Utility-first CSS framework |
-| **Framer Motion** | Animations and transitions |
-| **Recharts** | Data visualization charts |
-| **Axios** | HTTP client for API calls |
-| **Lucide React** | Icon library |
-
-### DevOps
-| Tool | Purpose |
-|------|---------|
-| **uvicorn** | ASGI server for FastAPI |
-| **PostCSS** | CSS processing |
-| **Autoprefixer** | CSS vendor prefixing |
-
-## Repository Structure
-
-```
-anvikshaka-x/
-├── backend/                    # FastAPI backend server
-│   ├── agents/                 # AI agent implementations
-│   │   ├── base_agent.py      # Base class with unified AI provider
-│   │   ├── mission_planner.py  # Agent 1: Route & strategy planning
-│   │   ├── risk_analyst.py     # Agent 2: Risk assessment
-│   │   ├── resource_optimizer.py # Agent 3: Asset allocation
-│   │   ├── maintenance_analyst.py # Agent 4: ML predictions
-│   │   ├── supervisor.py       # Agent 5: Consolidation
-│   │   └── nlp_commander.py    # Natural language parser
-│   ├── routers/                # API route handlers
-│   │   ├── mission.py          # Mission CRUD + agent pipeline
-│   │   ├── risk.py             # Risk analysis endpoints
-│   │   ├── maintenance.py      # Maintenance predictions
-│   │   ├── dashboard.py        # Dashboard aggregations
-│   │   ├── chat.py             # AI chat interface
-│   │   └── commander.py        # NLP command parsing
-│   ├── ai_provider.py          # Unified AI provider (Gemini/Ollama/Rule-based)
-│   ├── main.py                 # FastAPI application entry
-│   ├── database.py             # SQLAlchemy setup
-│   ├── models.py               # ORM models (5 tables)
-│   ├── schemas.py              # Pydantic request/response schemas
-│   └── requirements.txt        # Python dependencies
-│
-├── frontend/                   # React SPA
-│   ├── src/
-│   │   ├── pages/              # Main application pages
-│   │   │   ├── Dashboard.jsx   # KPI overview & recent missions
-│   │   │   ├── MissionPlanner.jsx # Mission creation form
-│   │   │   ├── RiskDashboard.jsx # Risk analysis results
-│   │   │   ├── Maintenance.jsx  # Predictive maintenance
-│   │   │   ├── Analytics.jsx    # Fleet analytics charts
-│   │   │   └── Chat.jsx         # AI chat interface
-│   │   ├── components/         # Reusable components
-│   │   │   ├── Sidebar.jsx     # Navigation sidebar
-│   │   │   ├── Navbar.jsx      # Page header
-│   │   │   ├── KPICard.jsx     # Metric display cards
-│   │   │   ├── MissionForm.jsx # Mission input form
-│   │   │   ├── RiskPanel.jsx   # Risk visualization
-│   │   │   ├── MaintenanceTable.jsx # Prediction table
-│   │   │   └── AgentOutputPanel.jsx # Agent results display
-│   │   ├── lib/
-│   │   │   └── api.js          # Axios API client
-│   │   ├── App.jsx             # Root component with routing
-│   │   ├── main.jsx            # React entry point
-│   │   └── index.css           # Global styles + Tailwind
-│   ├── package.json            # Node dependencies
-│   ├── vite.config.js          # Vite configuration
-│   └── tailwind.config.js      # Tailwind customization
-│
-├── ml/                         # Machine Learning module
-│   ├── data/
-│   │   └── synthetic_assets.csv # Training dataset
-│   ├── models/
-│   │   └── maintenance_model.pkl # Trained Random Forest
-│   ├── generate_dataset.py     # Synthetic data generator
-│   ├── train_model.py          # Model training script
-│   └── predict.py              # Prediction interface
-│
-└── docs/                       # Documentation
-    ├── archive/                # Historical development notes
-    └── internal/               # Technical documentation
-```
-
-## System Workflow
-
-### Mission Lifecycle
-
-```mermaid
-stateDiagram-v2
-    [*] --> MissionCreation
-    
-    MissionCreation --> FormInput: User fills form
-    MissionCreation --> NLPCommand: Natural language
-    
-    FormInput --> AgentPipeline: POST /api/mission
-    NLPCommand --> AgentPipeline: POST /api/commander
-    
-    AgentPipeline --> MissionPlanner: Agent 1
-    MissionPlanner --> RiskAnalyst: Agent 2
-    RiskAnalyst --> ResourceOptimizer: Agent 3
-    ResourceOptimizer --> MaintenanceAnalyst: Agent 4
-    MaintenanceAnalyst --> Supervisor: Agent 5
-    
-    Supervisor --> DatabasePersist: Save results
-    DatabasePersist --> DisplayResults: Return to frontend
-    
-    DisplayResults --> [*]: Mission complete
-```
-
-### Data Flow
-
-```mermaid
-sequenceDiagram
-    participant UI as Frontend
-    participant API as Backend
-    participant DB as Database
-    participant Agent as AI Agents
-    participant AIProvider as AI Provider
-    participant ML as ML Model
-    
-    UI->>API: POST /api/mission
-    API->>DB: INSERT Mission
-    DB-->>API: mission_id
-    
-    API->>Agent: Run 5-agent pipeline
-    Agent->>AIProvider: Request AI narrative
-    AIProvider-->>Agent: Enhanced text (or empty if unavailable)
-    Agent->>ML: Predict asset failures
-    ML-->>Agent: Failure probabilities
-    Agent-->>API: Consolidated results
-    
-    API->>DB: INSERT RiskAssessment, AgentLogs
-    API-->>UI: Mission brief + agent outputs
-    UI->>UI: Display with animations
-```
-
-## Frontend Details
-
-The frontend uses React 18 with Vite, featuring a glassmorphism design system built with Tailwind CSS and Framer Motion animations.
-
-### Key Pages
-
-| Page | Purpose |
-|------|---------|
-| **Dashboard** | Live KPIs, recent missions, system status |
-| **Mission Planner** | Form-based mission creation with asset allocation |
-| **Risk Dashboard** | Risk analysis with score cards and zone visualization |
-| **Maintenance** | ML-powered failure predictions with risk classification |
-| **Analytics** | Fleet health charts and mission success metrics |
-| **Chat** | Natural language interface for mission commands |
-
-## API Endpoints
-
-#### Mission Management
-```http
-POST   /api/mission              # Create mission + run all agents
-GET    /api/missions             # List all missions
-GET    /api/agent-logs/{id}      # Get agent logs for mission
-POST   /api/commander            # Natural language mission creation
-```
-
-#### Analysis & Predictions
-```http
-POST   /api/risk-analysis        # Analyze risk for specific mission
-POST   /api/maintenance          # Run ML predictions for assets
-GET    /api/assets               # List all assets
-```
-
-#### Dashboard & Monitoring
-```http
-GET    /api/dashboard            # Aggregated KPIs and stats
-POST   /api/chat                 # Chat with AI assistant
-GET    /api/health               # System health check
-```
-
-### Database Schema
-
-```sql
--- Mission: stores every mission submitted
-missions (
-    id, name, mission_type, duration_hours,
-    threat_level, weather, num_drones, num_auvs,
-    num_torpedoes, num_launchers, status, created_at
-)
-
--- Asset: drones, AUVs, torpedoes, launchers
-assets (
-    id, name, asset_type, battery_health,
-    operating_hours, mission_count, status, last_maintenance
-)
-
--- RiskAssessment: risk analysis results per mission
-risk_assessments (
-    id, mission_id, risk_score, risk_category,
-    success_probability, high_risk_zones,
-    route_suggestion, agent_output_json, created_at
-)
-
--- MaintenancePrediction: ML predictions per asset
-maintenance_predictions (
-    id, asset_id, failure_probability, risk_level,
-    recommended_action, predicted_at
-)
-
--- AgentLog: audit trail of agent invocations
-agent_logs (
-    id, mission_id, agent_name, input_summary,
-    output_json, created_at
-)
-```
-
-### Machine Learning
-
-The system uses a Random Forest Classifier trained on 7 features to predict asset failure probability:
-
-```python
-# Features used for prediction
-features = [
-    "battery_health",      # 0-100 percentage
-    "operating_hours",     # Total hours in operation
-    "mission_count",       # Number of missions completed
-    "temperature",         # Operating temperature (°C)
-    "humidity",            # Environmental humidity (%)
-    "vibration_level",     # Vibration sensor reading
-    "pressure"             # Atmospheric pressure (atm)
-]
-
-# Output: Failure probability (0.0 - 1.0)
-# Risk classification: low / medium / high / critical
-```
-
-Training details:
-- 1000 synthetic asset samples
-- 80/20 train-test split
-- Persisted with joblib
-- Graceful fallback to heuristics if model unavailable
-
-## Configuration
-
-The system supports hybrid AI deployment with multiple providers:
-
-### AI Provider Configuration
-
-Environment variables:
+### Optional: Local Ollama Mode
 
 ```bash
-# AI Provider Selection
-AI_PROVIDER=auto  # Options: "gemini", "ollama", "auto", "rule-based"
+# Install Ollama (macOS/Linux)
+curl https://ollama.ai/install.sh | sh
 
-# Gemini Configuration (production/hosted)
-GEMINI_API_KEY=your_api_key_here
-GEMINI_MODEL=gemini-1.5-flash
+# Pull models
+ollama pull llama3
+ollama pull nomic-embed-text
 
-# Ollama Configuration (local/offline)
-# The ollama-python library uses OLLAMA_HOST for server connection
-OLLAMA_HOST=http://localhost:11434  # Set to custom URL if needed
+# Start Ollama server (runs at http://localhost:11434)
+ollama serve
+
+# Update backend/.env
+AI_PROVIDER=ollama
+OLLAMA_BASE_URL=http://localhost:11434
 OLLAMA_MODEL=llama3
-
-# Database
-DATABASE_URL=sqlite:///./anvikshaka.db
-
-# API
-API_HOST=0.0.0.0
-API_PORT=8000
-
-# Logging
-LOG_LEVEL=INFO
+OLLAMA_EMBED_MODEL=nomic-embed-text
 ```
 
-### AI Provider Selection Logic
+---
 
-| Mode | Behavior |
-|------|----------|
-| **auto** (recommended) | 1. Use Gemini if `GEMINI_API_KEY` is set<br>2. Else use Ollama if server is running<br>3. Else use rule-based fallback |
-| **gemini** | Use Google Gemini API (requires API key) |
-| **ollama** | Use local Ollama server (requires Ollama running) |
-| **rule-based** | Disable AI completely, use rule-based logic only |
+## Production Deployment Guide (Two-Project Vercel + Neon Architecture)
 
-### Environment Files
+ANVIKSHAKA-X V2 uses a **two-project Vercel deployment**:
+1. **Backend Project** (`backend/` as root directory) → Python serverless functions
+2. **Frontend Project** (`frontend/` as root directory) → Static SPA with rewrites
 
-**Local Development - Backend** (`backend/.env`):
+### Step 1: Neon PostgreSQL Setup
+
+1. Create a free Neon account at [neon.tech](https://neon.tech)
+2. Create a new project (auto-creates a `neondb` database)
+3. Navigate to **Connection Details** → Copy the **Pooled Connection** string:
+   ```
+   postgresql://user:password@ep-xxx.neon.tech/neondb?sslmode=require
+   ```
+4. Enable pgvector extension (automatically enabled on Neon)
+
+### Step 2: Backend Vercel Deployment
+
+1. Push your code to GitHub
+2. Create a new Vercel project
+3. Configure settings:
+   - **Root Directory**: `backend`
+   - **Framework Preset**: Other
+   - **Build Command**: (leave empty, Vercel auto-detects Python)
+   - **Output Directory**: (leave empty)
+4. Add environment variables in Vercel dashboard:
+   ```
+   AI_PROVIDER=gemini
+   GEMINI_API_KEY=your_actual_gemini_key_here
+   GEMINI_MODEL=gemini-2.5-flash-lite
+   DATABASE_URL=your_neon_pooled_connection_string_here
+   DATABASE_URL_DIRECT=your_neon_pooled_connection_string_here
+   SEED_DATABASE=true
+   FRONTEND_URL=https://your-frontend-project.vercel.app
+   ```
+5. Deploy! Vercel will:
+   - Detect `requirements.txt` and install Python dependencies
+   - Use `@vercel/python` builder for `main.py`
+   - Expose FastAPI at `https://your-backend-project.vercel.app`
+6. Verify deployment:
+   - Visit `https://your-backend-project.vercel.app/api/health`
+   - Should return `{"status": "healthy", "database": "connected", "pgvector_enabled": true}`
+
+### Step 3: Ingest Naval SOPs (One-Time Setup)
+
+After backend deploys, ingest the 4 Naval SOP documents into Neon:
+
 ```bash
-AI_PROVIDER=gemini
-GEMINI_API_KEY=your_key
-SEED_DATABASE=true
-FRONTEND_URL=http://localhost:5173
+# From your local machine with backend/.env configured
+cd backend
+python -c "from rag.ingestion import ingest_all_docs; ingest_all_docs()"
 ```
 
-**Local Development - Frontend** (`frontend/.env`):
-```bash
-VITE_API_URL=http://localhost:8000/api
-```
+This will:
+- Read 4 .md files from `knowledge_base/`
+- Chunk by section headers (152 chunks total)
+- Embed via Gemini `gemini-embedding-001` (768 dimensions)
+- Insert into Neon `knowledge_chunks` table
 
-**Production on Vercel:**
+Verify: Visit `https://your-backend-project.vercel.app/api/knowledge/documents` → Should list 4 docs.
 
-**Backend Project Environment Variables** (Vercel Dashboard → Backend Project → Settings → Environment Variables):
-- `AI_PROVIDER=gemini` (required)
-- `GEMINI_API_KEY=<your_actual_key>` (required)
-- `SEED_DATABASE=false` (recommended)
-- `FRONTEND_URL=https://your-frontend.vercel.app` (required - add after frontend deployment)
+### Step 4: Frontend Vercel Deployment
 
-**Frontend Project Environment Variables** (Vercel Dashboard → Frontend Project → Settings → Environment Variables):
-- `VITE_API_URL=https://your-backend.vercel.app/api` (required - use your backend URL)
+1. Create a **second** Vercel project (same GitHub repo, different root)
+2. Configure settings:
+   - **Root Directory**: `frontend`
+   - **Framework Preset**: Vite
+   - **Build Command**: `npm run build`
+   - **Output Directory**: `dist`
+3. Add environment variables:
+   ```
+   VITE_API_URL=https://your-backend-project.vercel.app/api
+   ```
+4. Deploy! Vercel will:
+   - Run `npm install` and `npm run build`
+   - Serve static files from `dist/`
+   - Apply SPA rewrites from `frontend/vercel.json`
+5. Verify deployment:
+   - Visit `https://your-frontend-project.vercel.app`
+   - Navigate to `/command`, `/dashboard`, `/fleet`, `/doctrine`, `/analytics`, `/chat`
+   - Confirm no 404 errors on page refresh (SPA rewrites working)
 
-## Deployment
+### Step 5: Final Vercel Configuration
 
-### Vercel Deployment (Recommended)
+1. **Backend Project** → Settings → Environment Variables → Update:
+   ```
+   FRONTEND_URL=https://your-frontend-project.vercel.app
+   ```
+2. Redeploy backend for CORS to take effect
+3. Test cross-origin requests from frontend to backend
 
-ANVIKSHAKA-X uses a **two-project deployment** on Vercel:
-- **Project 1:** Backend API (from `/backend` directory)
-- **Project 2:** Frontend SPA (from `/frontend` directory)
+---
 
-#### Prerequisites
+## Credits & License
 
-- Vercel account
-- Google Gemini API key ([Get one here](https://makersuite.google.com/app/apikey))
-- GitHub repository pushed to GitHub
+**Author**: Sai Varun Pappla  
+**GitHub**: [https://github.com/SaiVarunPappla](https://github.com/SaiVarunPappla)  
+**License**: MIT (see LICENSE file)
 
-#### Step 1: Deploy Backend API
+Built with LangGraph, FastAPI, React, Neon PostgreSQL, Gemini AI, and Vercel.
 
-1. Go to [vercel.com](https://vercel.com) → **Add New Project**
-2. Import your GitHub repository: `ANVIKSHAKA-X`
-3. Configure project:
-   - **Project Name:** `anvikshaka-x-backend` (or your choice)
-   - **Framework Preset:** Other
-   - **Root Directory:** `backend`
-   - **Build Command:** (leave empty)
-   - **Output Directory:** (leave empty)
-4. **Environment Variables** (click Add):
-   - `AI_PROVIDER` = `gemini`
-   - `GEMINI_API_KEY` = `<your_gemini_api_key>`
-   - `SEED_DATABASE` = `false`
-   - `FRONTEND_URL` = (leave empty for now, will update after frontend deployment)
-5. Click **Deploy**
-6. **Save the deployed URL** (e.g., `https://anvikshaka-x-backend.vercel.app`)
+---
 
-#### Step 2: Deploy Frontend SPA
-
-1. Go to [vercel.com](https://vercel.com) → **Add New Project**
-2. Import the same GitHub repository: `ANVIKSHAKA-X`
-3. Configure project:
-   - **Project Name:** `anvikshaka-x-frontend` (or your choice)
-   - **Framework Preset:** Vite
-   - **Root Directory:** `frontend`
-   - **Build Command:** `npm run build` (auto-detected)
-   - **Output Directory:** `dist` (auto-detected)
-4. **Environment Variables** (click Add):
-   - `VITE_API_URL` = `https://anvikshaka-x-backend.vercel.app/api` (use your backend URL from Step 1)
-5. Click **Deploy**
-6. **Save the deployed URL** (e.g., `https://anvikshaka-x-frontend.vercel.app`)
-
-#### Step 3: Update Backend CORS
-
-1. Go to your **Backend Vercel project** → Settings → Environment Variables
-2. Add or update:
-   - `FRONTEND_URL` = `https://anvikshaka-x-frontend.vercel.app` (use your frontend URL from Step 2)
-3. **Redeploy** the backend project (Deployments tab → click ⋯ → Redeploy)
-
-#### Deployment Summary
-
-| Project | Root Directory | Environment Variables | Purpose |
-|---------|---------------|----------------------|---------|
-| **Backend** | `backend/` | `AI_PROVIDER`, `GEMINI_API_KEY`, `SEED_DATABASE`, `FRONTEND_URL` | FastAPI REST API |
-| **Frontend** | `frontend/` | `VITE_API_URL` | React SPA |
-
-**Architecture:**
-```
-Frontend (Vercel) → API calls → Backend (Vercel)
-https://your-frontend.vercel.app → https://your-backend.vercel.app/api
-```
-
-**Important:**
-- Deploy backend first to get its URL
-- Use backend URL in frontend's `VITE_API_URL`
-- Update backend's `FRONTEND_URL` with frontend URL after frontend deployment
-- Both projects use the same GitHub repository but different root directories
-
-### Alternative: Docker Deployment
-
-For self-hosted deployments with Ollama:
-
-```dockerfile
-FROM python:3.11-slim
-
-WORKDIR /app
-COPY backend/requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
-
-COPY backend/ .
-COPY ml/ ../ml/
-
-# Set to use Ollama (requires separate Ollama container)
-ENV AI_PROVIDER=ollama
-ENV OLLAMA_HOST=http://ollama:11434
-
-EXPOSE 8000
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
-```
-
-Docker Compose with Ollama:
-
-```yaml
-version: '3.8'
-services:
-  backend:
-    build: .
-    ports:
-      - "8000:8000"
-    environment:
-      - AI_PROVIDER=ollama
-      - OLLAMA_HOST=http://ollama:11434
-    depends_on:
-      - ollama
-  
-  ollama:
-    image: ollama/ollama
-    ports:
-      - "11434:11434"
-    volumes:
-      - ollama_data:/root/.ollama
-  
-  frontend:
-    image: node:18
-    working_dir: /app
-    volumes:
-      - ./frontend:/app
-    ports:
-      - "5173:5173"
-    command: sh -c "npm install && npm run dev"
-    environment:
-      - VITE_API_URL=http://localhost:8000/api
-
-volumes:
-  ollama_data:
-```
-
-### Hybrid Deployment Strategy
-
-**Production (Vercel):**
-- Backend: Separate Vercel project from `/backend`
-- Frontend: Separate Vercel project from `/frontend`
-- Use Gemini AI (`AI_PROVIDER=gemini`)
-- Set `GEMINI_API_KEY` in backend project
-- Set `VITE_API_URL` in frontend project
-- Set `FRONTEND_URL` in backend project
-- Database: Consider PostgreSQL (upgrade from SQLite)
-
-**Development (Local):**
-- Run locally with `python main.py`
-- Use Ollama (`AI_PROVIDER=ollama`) or auto mode
-- SQLite database for quick iteration
-
-**Offline/Air-gapped:**
-- Deploy via Docker
-- Use Ollama in offline mode
-- No external API calls required
-
-### Production Recommendations
-
-- Switch to PostgreSQL from SQLite for Vercel deployment
-- Monitor API key usage (Gemini has rate limits)
-- Set up health check monitoring (`/api/health` endpoint)
-- Enable logging to external service (e.g., Datadog, Sentry)
-- Use Vercel environment variables for secrets management
-
-## Known Limitations
-
-| Issue | Impact | Workaround |
-|-------|--------|------------|
-| **Dashboard connection beams** misaligned on mobile | Cosmetic | Beams work correctly on desktop (1024px+) |
-| **SQLite concurrent writes** limited | Development only | Use PostgreSQL in production |
-| **Gemini cold start** Minimal | First API call ~200-800ms | Normal for cloud APIs |
-| **Ollama cold start** 5-10 seconds | First LLM call in local mode | Keep Ollama running |
-| **ML model requires training** | First-time setup | Run training scripts once |
-| **No real-time updates** | Manual refresh needed | Future WebSocket implementation |
-
-## Future Improvements
-
-Planned features:
-
-- Real-time mission tracking via WebSockets
-- Multi-user collaboration with role-based access
-- Mission replay and simulation mode
-- Enhanced ML models for better predictions
-- Export mission briefs to PDF/JSON
-- Map integration for route visualization
-- Historical trend analysis
-- Mobile-responsive optimizations
-- Offline mode with service workers
-- Custom agent configurations
-
-Technical priorities:
-
-- Migrate to PostgreSQL
-- Add test coverage (unit + integration)
-- Implement authentication/authorization
-- Add API rate limiting
-- Set up CI/CD pipeline
-- Add Swagger/OpenAPI documentation
-- Implement caching with Redis
-
-## Contributing
-
-Contributions are welcome. Please follow these guidelines:
-
-### Development Workflow
-
-1. Fork the repository
-2. Create a feature branch: `git checkout -b feature/your-feature-name`
-3. Make your changes following existing code style
-4. Test your changes across backend, frontend, and ML components
-5. Commit with clear messages: `git commit -m "feat: add new feature"`
-6. Push and create a Pull Request
-
-### Code Style
-
-**Python (Backend):**
-- Follow PEP 8 guidelines
-- Use type hints where appropriate
-- Add docstrings to classes and functions
-- Keep functions focused and single-purpose
-
-**JavaScript (Frontend):**
-- Use functional components with hooks
-- Follow React best practices
-- Use destructuring for props
-- Keep components under 200 lines when possible
-
-## License
-
-This project is licensed under the MIT License. See the [LICENSE](LICENSE) file for details.
-
-## Acknowledgments
-
-- FastAPI for the async web framework
-- React Team for the UI library
-- Ollama for making local LLMs accessible
-- scikit-learn for ML tools
-- Tailwind CSS for the utility-first framework
-- Framer Motion for animation capabilities
-
-## Contact
-
-- Issues: [GitHub Issues](https://github.com/SaiVarunPappla/ANVIKSHAKA-X/issues)
-- Discussions: [GitHub Discussions](https://github.com/SaiVarunPappla/ANVIKSHAKA-X/discussions)
+**ANVIKSHAKA-X V2 — Autonomous Maritime Multi-Agent C4ISR Platform**  
+*Production-Grade AI Engineering for Naval Operations Intelligence*

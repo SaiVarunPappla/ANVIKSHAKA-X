@@ -4,6 +4,9 @@ import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
 import { Badge } from '../components/ui/Badge';
 import { TacticalDotGrid } from '../components/TacticalDotGrid';
+import AnimatedList from '../components/ui/AnimatedList';
+import BlurFade from '../components/ui/BlurFade';
+import BorderBeam from '../components/ui/BorderBeam';
 import { 
   getKnowledgeDocuments, 
   ingestKnowledgeBase, 
@@ -108,12 +111,13 @@ export const DoctrineVault = () => {
     }
   };
   
-  const handleSearch = async () => {
-    if (!searchQuery.trim()) return;
+  const handleSearch = async (queryOverride) => {
+    const query = queryOverride || searchQuery;
+    if (!query.trim() || searching) return;
     
     setSearching(true);
     try {
-      const data = await searchKnowledgeBase(searchQuery, 5);
+      const data = await searchKnowledgeBase(query, 5);
       // Handle both direct array and {results: []} response
       const resultList = Array.isArray(data) ? data : (data.results || []);
       
@@ -144,7 +148,7 @@ export const DoctrineVault = () => {
         {/* Page Header */}
         <Card>
           <CardHeader>
-            <div className="flex items-center justify-between">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
               <div className="flex items-center gap-3">
                 <BookOpen className="w-6 h-6 text-tactical-sonar-teal" strokeWidth={1.75} />
                 <div>
@@ -157,6 +161,7 @@ export const DoctrineVault = () => {
                 size="sm"
                 onClick={handleReindex}
                 disabled={reindexing}
+                className="w-full sm:w-auto"
               >
                 <RefreshCw className={`w-4 h-4 ${reindexing ? 'animate-spin' : ''}`} strokeWidth={1.75} />
                 {reindexing ? 'Re-indexing...' : 'Re-index Knowledge Base'}
@@ -185,30 +190,70 @@ export const DoctrineVault = () => {
                 </div>
               ) : (
                 <div className="space-y-2">
-                  {documents.map((doc) => (
-                    <div
-                      key={doc.id}
-                      className="p-3 bg-tactical-surface border border-tactical-border rounded flex items-start justify-between hover:border-tactical-sonar-teal transition-colors"
-                    >
-                      <div className="flex items-start gap-3 flex-1">
-                        <FileText className="w-5 h-5 text-tactical-sonar-teal flex-shrink-0 mt-0.5" strokeWidth={1.75} />
-                        <div className="flex-1 min-w-0">
-                          <p className="text-sm text-text-primary font-medium truncate">{doc.filename}</p>
-                          <div className="flex items-center gap-2 mt-1">
-                            <Badge variant="neutral" className="font-mono text-xs">
-                              <Layers className="w-3 h-3 mr-1" strokeWidth={1.75} />
-                              {doc.chunk_count || 0} chunks
-                            </Badge>
-                            {doc.indexed_at && (
-                              <span className="text-xs text-text-muted font-mono">
-                                {new Date(doc.indexed_at).toLocaleDateString()}
-                              </span>
-                            )}
+                  {documents.map((doc, idx) => {
+                    const isIndexedSOP = doc.filename && (
+                      doc.filename.includes('01_weather') ||
+                      doc.filename.includes('02_asset') ||
+                      doc.filename.includes('03_maritime') ||
+                      doc.filename.includes('04_emergency')
+                    );
+                    
+                    return (
+                      <BlurFade key={doc.id} delay={idx * 0.08} duration={0.5}>
+                        <div
+                          onClick={() => {
+                            if (searching) return;
+                            if (isIndexedSOP) {
+                              // Extract key terms from filename for targeted search
+                              let targetQuery = '';
+                              if (doc.filename.includes('01_weather')) {
+                                targetQuery = 'UAV wind sea state operational limits';
+                              } else if (doc.filename.includes('02_asset')) {
+                                targetQuery = '25% battery reserve rule operational envelope';
+                              } else if (doc.filename.includes('03_maritime')) {
+                                targetQuery = 'COLREGs restricted visibility navigation rules';
+                              } else if (doc.filename.includes('04_emergency')) {
+                                targetQuery = 'emergency communications loss contingency protocol';
+                              }
+                              
+                              if (targetQuery) {
+                                setSearchQuery(targetQuery);
+                                handleSearch(targetQuery);
+                              }
+                            }
+                          }}
+                          className={`p-3 bg-tactical-surface border border-tactical-border rounded flex items-start justify-between transition-colors ${
+                            isIndexedSOP 
+                              ? 'cursor-pointer hover:border-tactical-sonar-teal/40 hover:bg-tactical-structure' 
+                              : 'hover:border-tactical-border'
+                          }`}
+                        >
+                          <div className="flex items-start gap-3 flex-1">
+                            <FileText className="w-5 h-5 text-tactical-sonar-teal flex-shrink-0 mt-0.5" strokeWidth={1.75} />
+                            <div className="flex-1 min-w-0">
+                              <p className="text-sm text-text-primary font-medium truncate">{doc.filename}</p>
+                              <div className="flex items-center gap-2 mt-1">
+                                <Badge variant="neutral" className="font-mono text-xs">
+                                  <Layers className="w-3 h-3 mr-1" strokeWidth={1.75} />
+                                  {doc.chunk_count || 0} chunks
+                                </Badge>
+                                {doc.indexed_at && (
+                                  <span className="text-xs text-text-muted font-mono">
+                                    {new Date(doc.indexed_at).toLocaleDateString()}
+                                  </span>
+                                )}
+                              </div>
+                              {isIndexedSOP && (
+                                <p className="text-xs text-tactical-sonar-teal mt-1 font-mono">
+                                  Click to inspect doctrine
+                                </p>
+                              )}
+                            </div>
                           </div>
                         </div>
-                      </div>
-                    </div>
-                  ))}
+                      </BlurFade>
+                    );
+                  })}
                 </div>
               )}
             </CardContent>
@@ -221,11 +266,20 @@ export const DoctrineVault = () => {
             </CardHeader>
             <CardContent>
               <div className="space-y-3">
-                <div className="p-4 bg-tactical-surface border border-tactical-border rounded">
+                <div className="p-4 bg-tactical-surface border border-tactical-border rounded relative overflow-hidden">
+                  {uploading && (
+                    <BorderBeam 
+                      colorFrom="#2DD4BF" 
+                      colorTo="#1B3B31" 
+                      size={150}
+                      duration={4}
+                      borderWidth={2}
+                    />
+                  )}
                   <label className="flex flex-col items-center justify-center cursor-pointer">
                     <Upload className="w-8 h-8 text-tactical-sonar-teal mb-2" strokeWidth={1.75} />
                     <span className="text-sm text-text-primary font-medium mb-1">
-                      {uploading ? 'Uploading...' : 'Click to upload SOP document'}
+                      {uploading ? 'Uploading & indexing...' : 'Click to upload SOP document'}
                     </span>
                     <span className="text-xs text-text-muted">
                       .md or .txt files, max 2 MB
@@ -257,6 +311,28 @@ export const DoctrineVault = () => {
           </CardHeader>
           <CardContent>
             <div className="space-y-4">
+              {/* 1-Click Doctrine Query Chips */}
+              <div className="flex flex-wrap gap-2">
+                {[
+                  { label: 'UAV Wind & Sea State Limits', query: 'UAV wind sea state operational limits Douglas scale' },
+                  { label: '25% Battery Reserve Rule', query: '25% battery reserve rule safe return requirement' },
+                  { label: 'COLREGs Restricted Visibility', query: 'COLREGs restricted visibility navigation safe speed' },
+                  { label: 'Emergency Comms Loss', query: 'emergency communications loss contingency protocol RTB' }
+                ].map((chip, idx) => (
+                  <button
+                    key={idx}
+                    onClick={() => {
+                      setSearchQuery(chip.query);
+                      handleSearch(chip.query);
+                    }}
+                    disabled={searching}
+                    className="px-3 py-1.5 bg-tactical-structure border border-tactical-border rounded text-xs font-mono text-text-primary hover:border-tactical-sonar-teal/40 hover:bg-tactical-mw4-olive transition-colors disabled:opacity-50"
+                  >
+                    {chip.label}
+                  </button>
+                ))}
+              </div>
+              
               {/* Search Input */}
               <div className="flex gap-2">
                 <Input
@@ -278,7 +354,7 @@ export const DoctrineVault = () => {
                 </Button>
               </div>
               
-              {/* Search Results */}
+              {/* Search Results with AnimatedList */}
               {searchResults.length > 0 && (
                 <div className="space-y-3 mt-4">
                   <div className="flex items-center gap-2">
@@ -292,44 +368,50 @@ export const DoctrineVault = () => {
                     </span>
                   </div>
                   
-                  {searchResults.map((result, idx) => (
-                    <div
-                      key={idx}
-                      className="p-4 bg-tactical-surface border border-tactical-border rounded hover:border-tactical-sonar-teal transition-colors"
-                    >
-                      <div className="flex items-start justify-between mb-2">
-                        <div className="flex items-center gap-2">
-                          <Badge variant="neutral" className="font-mono text-xs">
-                            {result.document_name || result.source}
-                          </Badge>
-                          {result.section && (
+                  <AnimatedList
+                    items={searchResults.map((r, idx) => ({ ...r, id: idx }))}
+                    animation="pop"
+                    accentColor="#2DD4BF"
+                    frame={false}
+                    width="100%"
+                    maxHeight={480}
+                    renderItem={(result, isSelected) => (
+                      <div className="w-full">
+                        <div className="flex items-start justify-between mb-2">
+                          <div className="flex items-center gap-2 flex-wrap">
                             <Badge variant="neutral" className="font-mono text-xs">
-                              § {result.section}
+                              {result.document_name || result.source}
                             </Badge>
-                          )}
+                            {result.section && (
+                              <Badge variant="neutral" className="font-mono text-xs">
+                                § {result.section}
+                              </Badge>
+                            )}
+                          </div>
+                          
+                          {/* Visual RRF relevance meter bar */}
+                          <div className="flex items-center gap-2">
+                            <div className="w-16 h-2 bg-[#0E1513] rounded-full overflow-hidden">
+                              <div
+                                className="h-full bg-tactical-sonar-teal rounded-full"
+                                style={{ width: `${Math.min((result.rrf_score || 0) * 100, 100)}%` }}
+                              />
+                            </div>
+                            <span className="text-xs text-tactical-sonar-teal font-mono font-semibold whitespace-nowrap">
+                              {result.rrf_score?.toFixed(3) || result.score?.toFixed(3) || 'N/A'}
+                            </span>
+                          </div>
                         </div>
-                        <div className="flex items-center gap-1">
-                          <TrendingUp className="w-3 h-3 text-tactical-sonar-teal" strokeWidth={1.75} />
-                          <span className="text-xs text-tactical-sonar-teal font-mono font-semibold">
-                            {result.rrf_score?.toFixed(3) || result.score?.toFixed(3) || 'N/A'}
-                          </span>
-                        </div>
-                      </div>
-                      
-                      <p className="text-sm text-text-primary leading-relaxed">
-                        {(result.text || result.content)
-                          .replace(/^###\s+/gm, '')
-                          .replace(/^\*\*([^*]+)\*\*$/gm, '$1')
-                          .trim()}
-                      </p>
-                      
-                      {result.metadata && (
-                        <p className="text-xs text-text-muted mt-2 font-mono">
-                          {JSON.stringify(result.metadata)}
+                        
+                        <p className="text-sm text-text-primary leading-relaxed">
+                          {(result.text || result.content)
+                            .replace(/^###\s+/gm, '')
+                            .replace(/^\*\*([^*]+)\*\*$/gm, '$1')
+                            .trim()}
                         </p>
-                      )}
-                    </div>
-                  ))}
+                      </div>
+                    )}
+                  />
                 </div>
               )}
               

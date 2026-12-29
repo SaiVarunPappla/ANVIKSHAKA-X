@@ -32,6 +32,8 @@ backend/venv/
 backend/__pycache__/
 backend/*.db
 backend/*.db-journal
+backend/*.sqlite
+backend/*.sqlite3
 backend/anvikshaka.db
 
 # ML
@@ -73,6 +75,9 @@ frontend/build/
 frontend/.vite/
 frontend/.cache/
 frontend/coverage/
+frontend/.env
+frontend/.env.local
+frontend/.env.*.local
 
 # Testing
 .coverage
@@ -95,6 +100,9 @@ desktop.ini
 config.local.js
 secrets.json
 credentials.json
+
+# Vercel
+.vercel/
 
 # Local AI agent skills
 .agents/

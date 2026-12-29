@@ -15,6 +15,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from '../components/ui/Tabs'
 import { TacticalDotGrid } from '../components/TacticalDotGrid';
 import { CommanderApprovalModal } from '../components/CommanderApprovalModal';
 import TacticalGraphNode from '../components/TacticalGraphNode';
+import Terminal, { TerminalTraceLine, TypingAnimation, AnimatedSpan } from '../components/ui/Terminal';
 
 import { 
   getLiveMarineWeather, 
@@ -94,6 +95,30 @@ const MapAutoFit = ({ waypoints }) => {
       map.fitBounds(bounds, { padding: [50, 50], maxZoom: 12 });
     }
   }, [waypoints, map]);
+  
+  return null;
+};
+
+/**
+ * MapResizeWatcher - Fixes grey tiles when sidebar hover-expands/collapses
+ */
+const MapResizeWatcher = () => {
+  const map = useMap();
+  
+  useEffect(() => {
+    if (!map) return;
+    
+    const container = map.getContainer();
+    if (!container) return;
+    
+    const resizeObserver = new ResizeObserver(() => {
+      map.invalidateSize();
+    });
+    
+    resizeObserver.observe(container);
+    
+    return () => resizeObserver.disconnect();
+  }, [map]);
   
   return null;
 };
@@ -513,37 +538,138 @@ export const MissionPlanner = () => {
     };
   });
   
+  // Sheet state for LangGraph panel
+  const [isSheetOpen, setIsSheetOpen] = useState(false);
+  
   return (
-    <div className="flex-1 flex flex-col lg:flex-row gap-4 p-4 relative overflow-hidden">
-      <TacticalDotGrid />
-      
-      {/* LEFT PANEL - Interactive Ocean Map */}
-      <div className="flex-1 flex flex-col gap-4 relative z-10">
-        <Card className="flex-1 flex flex-col">
-          <CardHeader>
-            <div className="flex items-center justify-between">
+    <>
+      {/* DESKTOP LAYOUT (lg+): Relative container with absolute HUDs */}
+      <div className="hidden lg:block relative w-full h-[calc(100vh-3rem)] overflow-hidden">
+        <TacticalDotGrid />
+        
+        {/* Full-Width Leaflet Map */}
+        <div className="absolute inset-0 z-0">
+          <MapContainer
+            center={DEFAULT_CENTER}
+            zoom={DEFAULT_ZOOM}
+            style={{ height: '100%', width: '100%' }}
+            className="z-0"
+          >
+            <TileLayer
+              url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+              attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>'
+              className="tactical-map-tiles"
+            />
+            
+            <MapClickHandler onAddWaypoint={addWaypoint} />
+            <MapAutoFit waypoints={waypoints} />
+            <MapResizeWatcher />
+            
+            {waypoints.map((wp, idx) => {
+              const isWaypoint1 = idx === 0;
+              const isViolated = routeAnalysis?.reserve_rule_violated;
+              const pingColor = isViolated ? '#EF4444' : '#2DD4BF';
+              const markerBg = isViolated ? '#EF4444' : '#2DD4BF';
+              
+              const icon = L.divIcon({
+                className: 'custom-waypoint-marker',
+                html: `<div style="
+                  position: relative;
+                  width: 32px; 
+                  height: 32px; 
+                  background: ${markerBg}; 
+                  border: 2px solid #0E1513; 
+                  border-radius: 50%; 
+                  display: flex; 
+                  align-items: center; 
+                  justify-content: center; 
+                  color: #0E1513; 
+                  font-weight: 700; 
+                  font-size: 14px;
+                  font-family: 'Geist Mono', monospace;
+                  box-shadow: 0 0 8px rgba(45, 212, 191, 0.6);
+                ">
+                  ${isWaypoint1 ? `<span class="waypoint-radar-ping" style="
+                    position: absolute;
+                    top: 0;
+                    left: 0;
+                    width: 100%;
+                    height: 100%;
+                    border-radius: 50%;
+                    background: ${pingColor};
+                  "></span>` : ''}
+                  <span style="position: relative; z-index: 1;">${idx + 1}</span>
+                </div>`,
+                iconSize: [32, 32],
+                iconAnchor: [16, 16]
+              });
+              
+              return (
+                <Marker 
+                  key={idx} 
+                  position={[wp.latitude, wp.longitude]}
+                  icon={icon}
+                  title={`WP ${idx + 1}`}
+                />
+              );
+            })}
+            
+            {waypoints.length >= 2 && (
+              <Polyline
+                positions={waypoints.map(wp => [wp.latitude, wp.longitude])}
+                pathOptions={{
+                  color: '#2DD4BF',
+                  weight: 3,
+                  opacity: 0.8,
+                  dashArray: '10, 5'
+                }}
+              />
+            )}
+            
+            {waypoints.length > 0 && (
+              <Circle
+                center={[waypoints[0].latitude, waypoints[0].longitude]}
+                radius={ASSET_SAFE_RADIUS[assetType] || ASSET_SAFE_RADIUS.uav}
+                pathOptions={{
+                  color: routeAnalysis?.reserve_rule_violated ? '#EF4444' : '#2DD4BF',
+                  weight: 2,
+                  opacity: 0.6,
+                  dashArray: '5, 5',
+                  fillOpacity: 0.1
+                }}
+              />
+            )}
+          </MapContainer>
+        </div>
+        
+        {/* Floating Top-Left Mission Control HUD */}
+        <div className="absolute top-4 left-4 w-80 z-[400]">
+          <Card className="shadow-xl">
+            <CardHeader className="pb-3">
               <div className="flex items-center gap-2">
                 <MapIcon className="w-5 h-5 text-tactical-sonar-teal" />
-                <CardTitle>Tactical Waypoint Planner</CardTitle>
+                <CardTitle className="text-base">Mission Control</CardTitle>
               </div>
+            </CardHeader>
+            <CardContent className="space-y-3">
               <div className="flex gap-2">
                 <Button 
                   size="sm" 
                   variant="secondary"
                   onClick={() => loadScenario('coastal')}
                   disabled={isStreaming}
-                  className="whitespace-nowrap"
+                  className="flex-1 text-xs"
                 >
-                  Coastal Patrol
+                  Coastal
                 </Button>
                 <Button 
                   size="sm" 
                   variant="secondary"
                   onClick={() => loadScenario('deepSea')}
                   disabled={isStreaming}
-                  className="whitespace-nowrap"
+                  className="flex-1 text-xs"
                 >
-                  Deep Sea High-Risk
+                  Deep Sea
                 </Button>
                 <Button 
                   size="sm" 
@@ -554,350 +680,819 @@ export const MissionPlanner = () => {
                   <Trash2 className="w-4 h-4" />
                 </Button>
               </div>
-            </div>
-          </CardHeader>
-          
-          <CardContent className="flex-1 p-0 relative">
-            <MapContainer
-              center={DEFAULT_CENTER}
-              zoom={DEFAULT_ZOOM}
-              style={{ height: '100%', width: '100%' }}
-              className="z-0"
-            >
-              <TileLayer
-                url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
-                attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>'
-                className="tactical-map-tiles"
-              />
               
-              <MapClickHandler onAddWaypoint={addWaypoint} />
-              <MapAutoFit waypoints={waypoints} />
-              
-              {waypoints.map((wp, idx) => {
-                // Create numbered DivIcon for each waypoint
-                const icon = L.divIcon({
-                  className: 'custom-waypoint-marker',
-                  html: `<div style="
-                    width: 32px; 
-                    height: 32px; 
-                    background: #2DD4BF; 
-                    border: 2px solid #0E1513; 
-                    border-radius: 50%; 
-                    display: flex; 
-                    align-items: center; 
-                    justify-content: center; 
-                    color: #0E1513; 
-                    font-weight: 700; 
-                    font-size: 14px;
-                    font-family: 'Geist Mono', monospace;
-                    box-shadow: 0 0 8px rgba(45, 212, 191, 0.6);
-                  ">${idx + 1}</div>`,
-                  iconSize: [32, 32],
-                  iconAnchor: [16, 16]
-                });
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="text-xs text-text-muted block mb-1">Mission Type</label>
+                  <Select 
+                    value={missionType} 
+                    onChange={(e) => setMissionType(e.target.value)}
+                    disabled={isStreaming}
+                    className="text-sm"
+                  >
+                    <option value="Reconnaissance">Reconnaissance</option>
+                    <option value="Surveillance">Surveillance</option>
+                    <option value="Patrol">Patrol</option>
+                    <option value="Search & Rescue">Search & Rescue</option>
+                  </Select>
+                </div>
                 
-                return (
-                  <Marker 
-                    key={idx} 
-                    position={[wp.latitude, wp.longitude]}
-                    icon={icon}
-                    title={`WP ${idx + 1}`}
+                <div>
+                  <label className="text-xs text-text-muted block mb-1">Threat Level</label>
+                  <Select 
+                    value={threatLevel} 
+                    onChange={(e) => setThreatLevel(e.target.value)}
+                    disabled={isStreaming}
+                    className="text-sm"
+                  >
+                    <option value="low">Low</option>
+                    <option value="medium">Medium</option>
+                    <option value="high">High</option>
+                  </Select>
+                </div>
+                
+                <div>
+                  <label className="text-xs text-text-muted block mb-1">UAV/Drones</label>
+                  <Input 
+                    type="number" 
+                    value={droneCount} 
+                    onChange={(e) => setDroneCount(parseInt(e.target.value))}
+                    min={0}
+                    max={10}
+                    disabled={isStreaming}
+                    className="text-sm"
                   />
-                );
-              })}
-              
-              {waypoints.length >= 2 && (
-                <Polyline
-                  positions={waypoints.map(wp => [wp.latitude, wp.longitude])}
-                  pathOptions={{
-                    color: '#2DD4BF',
-                    weight: 3,
-                    opacity: 0.8,
-                    dashArray: '10, 5'
-                  }}
-                />
-              )}
-              
-              {/* Safe Round-Trip Radius Ring around Waypoint 1 */}
-              {waypoints.length > 0 && (
-                <Circle
-                  center={[waypoints[0].latitude, waypoints[0].longitude]}
-                  radius={ASSET_SAFE_RADIUS[assetType] || ASSET_SAFE_RADIUS.uav}
-                  pathOptions={{
-                    color: routeAnalysis?.reserve_rule_violated ? '#EF4444' : '#2DD4BF',
-                    weight: 2,
-                    opacity: 0.6,
-                    dashArray: '5, 5',
-                    fillOpacity: 0.1
-                  }}
-                />
-              )}
-            </MapContainer>
-          </CardContent>
-        </Card>
-        
-        {/* Live Telemetry HUD Strip */}
-        {(weather || routeAnalysis) && (
-          <Card>
-            <CardContent className="py-3">
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                {weather && (
-                  <>
-                    <div className="flex items-center gap-2">
-                      <Waves className="w-4 h-4 text-text-secondary" />
-                      <div>
-                        <p className="text-xs text-text-muted">Wave Height</p>
-                        <p className="text-sm font-mono text-text-primary">{weather.wave_height_m}m</p>
-                      </div>
-                    </div>
-                    
-                    <div className="flex items-center gap-2">
-                      <Wind className="w-4 h-4 text-text-secondary" />
-                      <div>
-                        <p className="text-xs text-text-muted">Wind Speed</p>
-                        <p className="text-sm font-mono text-text-primary">{weather.wind_speed_knots}kt</p>
-                      </div>
-                    </div>
-                    
-                    <div className="flex items-center gap-2">
-                      <Navigation className="w-4 h-4 text-text-secondary" />
-                      <div>
-                        <p className="text-xs text-text-muted">Sea State</p>
-                        <p className="text-sm font-mono text-text-primary">DS-{weather.douglas_sea_state}</p>
-                      </div>
-                    </div>
-                  </>
-                )}
+                </div>
                 
-                {routeAnalysis && (
-                  <div className="flex items-center gap-2">
-                    <Battery className="w-4 h-4 text-text-secondary" />
-                    <div>
-                      <p className="text-xs text-text-muted">Battery Reserve</p>
-                      <p className={`text-sm font-mono font-semibold ${
-                        routeAnalysis.reserve_rule_violated 
-                          ? 'text-status-critical' 
-                          : 'text-status-nominal'
-                      }`}>
-                        {routeAnalysis.battery_reserve_pct}%
-                        {routeAnalysis.reserve_rule_violated && (
-                          <AlertTriangle className="w-3 h-3 inline ml-1" />
-                        )}
-                      </p>
-                    </div>
-                  </div>
-                )}
+                <div>
+                  <label className="text-xs text-text-muted block mb-1">AUVs</label>
+                  <Input 
+                    type="number" 
+                    value={auvCount} 
+                    onChange={(e) => setAuvCount(parseInt(e.target.value))}
+                    min={0}
+                    max={5}
+                    disabled={isStreaming}
+                    className="text-sm"
+                  />
+                </div>
               </div>
               
-              {routeAnalysis && (
-                <div className="mt-3 pt-3 border-t border-tactical-border">
-                  <p className="text-xs text-text-muted">
-                    Total Distance: <span className="text-text-primary font-mono">{routeAnalysis.total_distance_nm} NM</span>
-                    {routeAnalysis.reserve_rule_violated && (
-                      <Badge variant="critical" className="ml-2">RESERVE VIOLATION</Badge>
-                    )}
-                  </p>
-                </div>
-              )}
+              <Button 
+                variant="primary" 
+                className="w-full"
+                onClick={launchMission}
+                disabled={isStreaming || waypoints.length < 2}
+              >
+                <Zap className="w-4 h-4" />
+                {isStreaming ? 'Mission In Progress...' : 'Launch Mission'}
+              </Button>
             </CardContent>
           </Card>
-        )}
+        </div>
         
-        {/* Mission Controls */}
-        <Card>
-          <CardContent className="py-4">
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
-              <div>
-                <label className="text-xs text-text-muted block mb-1">Mission Type</label>
-                <Select 
-                  value={missionType} 
-                  onChange={(e) => setMissionType(e.target.value)}
-                  disabled={isStreaming}
-                  className="w-full"
-                >
-                  <option value="Reconnaissance">Reconnaissance</option>
-                  <option value="Surveillance">Surveillance</option>
-                  <option value="Patrol">Patrol</option>
-                  <option value="Search & Rescue">Search & Rescue</option>
-                </Select>
-              </div>
-              
-              <div>
-                <label className="text-xs text-text-muted block mb-1">Threat Level</label>
-                <Select 
-                  value={threatLevel} 
-                  onChange={(e) => setThreatLevel(e.target.value)}
-                  disabled={isStreaming}
-                >
-                  <option value="low">Low</option>
-                  <option value="medium">Medium</option>
-                  <option value="high">High</option>
-                </Select>
-              </div>
-              
-              <div>
-                <label className="text-xs text-text-muted block mb-1">UAV/Drones</label>
-                <Input 
-                  type="number" 
-                  value={droneCount} 
-                  onChange={(e) => setDroneCount(parseInt(e.target.value))}
-                  min={0}
-                  max={10}
-                  disabled={isStreaming}
-                />
-              </div>
-              
-              <div>
-                <label className="text-xs text-text-muted block mb-1">AUVs</label>
-                <Input 
-                  type="number" 
-                  value={auvCount} 
-                  onChange={(e) => setAuvCount(parseInt(e.target.value))}
-                  min={0}
-                  max={5}
-                  disabled={isStreaming}
-                />
-              </div>
-            </div>
-            
-            <Button 
-              variant="primary" 
-              className="w-full"
-              onClick={launchMission}
-              disabled={isStreaming || waypoints.length < 2}
-            >
-              <Zap className="w-4 h-4" />
-              {isStreaming ? 'Mission In Progress...' : 'Launch Mission'}
-            </Button>
-          </CardContent>
-        </Card>
-      </div>
-      
-      {/* RIGHT PANEL - LangGraph + Telemetry */}
-      <div className="flex-1 flex flex-col gap-4 relative z-10">
-        <Card className="flex-1 flex flex-col">
-          <CardHeader>
-            <CardTitle>Live LangGraph Execution</CardTitle>
-          </CardHeader>
-          
-          <CardContent className="flex-1 p-0">
-            <div style={{ height: '500px' }}>
-              <ReactFlow
-                nodes={styledNodes}
-                edges={styledEdges}
-                nodeTypes={nodeTypes}
-                fitView
-                className="bg-tactical-surface"
-              >
-                <Background color="#223830" gap={16} />
-                <Controls />
-              </ReactFlow>
-            </div>
-          </CardContent>
-        </Card>
-        
-        {/* Tabbed Telemetry Output */}
-        <Card className="flex-1 flex flex-col overflow-hidden">
-          <CardContent className="flex-1 flex flex-col p-0 overflow-hidden">
-            <Tabs defaultValue="trace" className="flex-1 flex flex-col">
-              <TabsList className="px-4">
-                <TabsTrigger value="trace">Execution Trace</TabsTrigger>
-                <TabsTrigger value="sops">SOP Citations</TabsTrigger>
-                <TabsTrigger value="ml">ML Fleet Check</TabsTrigger>
-                <TabsTrigger value="brief">Command Brief</TabsTrigger>
-              </TabsList>
-              
-              <TabsContent value="trace" className="h-64 overflow-y-auto px-4">
-                <div className="space-y-1 font-mono text-xs text-text-secondary">
-                  {executionTrace.length === 0 ? (
-                    <p className="text-text-muted">Awaiting mission launch...</p>
-                  ) : (
-                    executionTrace.map((line, idx) => (
-                      <p key={idx} className="whitespace-pre-wrap">{line}</p>
-                    ))
+        {/* Floating Bottom-Left Telemetry HUD Strip */}
+        {(weather || routeAnalysis) && (
+          <div className="absolute bottom-4 left-4 right-4 max-w-3xl z-[400]">
+            <Card className="shadow-xl">
+              <CardContent className="py-3">
+                <div className="grid grid-cols-4 gap-4">
+                  {weather && (
+                    <>
+                      <div className="flex items-center gap-2">
+                        <Waves className="w-4 h-4 text-text-secondary" />
+                        <div>
+                          <p className="text-xs text-text-muted">Wave Height</p>
+                          <p className="text-sm font-mono text-text-primary">{weather.wave_height_m}m</p>
+                        </div>
+                      </div>
+                      
+                      <div className="flex items-center gap-2">
+                        <Wind className="w-4 h-4 text-text-secondary" />
+                        <div>
+                          <p className="text-xs text-text-muted">Wind Speed</p>
+                          <p className="text-sm font-mono text-text-primary">{weather.wind_speed_knots}kt</p>
+                        </div>
+                      </div>
+                      
+                      <div className="flex items-center gap-2">
+                        <Navigation className="w-4 h-4 text-text-secondary" />
+                        <div>
+                          <p className="text-xs text-text-muted">Sea State</p>
+                          <p className="text-sm font-mono text-text-primary">DS-{weather.douglas_sea_state}</p>
+                        </div>
+                      </div>
+                    </>
+                  )}
+                  
+                  {routeAnalysis && (
+                    <div className="flex items-center gap-2">
+                      <Battery className="w-4 h-4 text-text-secondary" />
+                      <div>
+                        <p className="text-xs text-text-muted">Battery Reserve</p>
+                        <p className={`text-sm font-mono font-semibold ${
+                          routeAnalysis.reserve_rule_violated 
+                            ? 'text-status-critical' 
+                            : 'text-status-nominal'
+                        }`}>
+                          {routeAnalysis.battery_reserve_pct}%
+                          {routeAnalysis.reserve_rule_violated && (
+                            <AlertTriangle className="w-3 h-3 inline ml-1" />
+                          )}
+                        </p>
+                      </div>
+                    </div>
                   )}
                 </div>
-              </TabsContent>
-              
-              <TabsContent value="sops" className="h-64 overflow-y-auto px-4">
-                {sopCitations.length === 0 ? (
-                  <p className="text-text-muted text-sm">No doctrine citations yet...</p>
-                ) : (
-                  <div className="space-y-3">
-                    {sopCitations.map((cit, idx) => (
-                      <div key={idx} className="border-l-2 border-tactical-sonar-teal pl-3">
-                        <p className="text-xs text-text-muted font-mono">
-                          {cit.source} § {cit.section} (score: {cit.score})
-                        </p>
-                        <p className="text-sm text-text-primary mt-1">{cit.text}</p>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </TabsContent>
-              
-              <TabsContent value="ml" className="h-64 overflow-y-auto px-4">
-                {!mlReport ? (
-                  <p className="text-text-muted text-sm">No ML report yet...</p>
-                ) : (
-                  <div className="space-y-2">
-                    <p className="text-sm text-text-primary">
-                      Total Assets: <span className="font-mono">{mlReport.total_assets}</span>
-                    </p>
-                    <p className="text-sm text-text-primary">
-                      Healthy: <span className="font-mono text-status-nominal">{mlReport.healthy_assets}</span>
-                    </p>
-                    <p className="text-sm text-text-primary">
-                      Critical: <span className="font-mono text-status-critical">{mlReport.critical_assets}</span>
+                
+                {routeAnalysis && (
+                  <div className="mt-3 pt-3 border-t border-tactical-border">
+                    <p className="text-xs text-text-muted">
+                      Total Distance: <span className="text-text-primary font-mono">{routeAnalysis.total_distance_nm} NM</span>
+                      {routeAnalysis.reserve_rule_violated && (
+                        <Badge variant="critical" className="ml-2">RESERVE VIOLATION</Badge>
+                      )}
                     </p>
                   </div>
                 )}
-              </TabsContent>
+              </CardContent>
+            </Card>
+          </div>
+        )}
+        
+        {/* Floating Top-Right LangGraph Status Pill */}
+        <div className="absolute top-4 right-4 z-[400]">
+          <Button
+            variant={isStreaming ? "primary" : "secondary"}
+            onClick={() => setIsSheetOpen(true)}
+            className="shadow-xl"
+          >
+            <div className="flex items-center gap-2">
+              {isStreaming && (
+                <div className="w-2 h-2 bg-tactical-sonar-teal rounded-full animate-pulse" />
+              )}
+              <span className="font-mono text-sm">LangGraph</span>
+            </div>
+          </Button>
+        </div>
+        
+        {/* Right-Side LangGraph Sheet (Desktop) */}
+        {isSheetOpen && (
+          <>
+            {/* Backdrop */}
+            <div 
+              className="absolute inset-0 bg-black/40 z-[999]"
+              onClick={() => setIsSheetOpen(false)}
+            />
+            
+            {/* Sheet Panel */}
+            <div className="absolute top-0 right-0 bottom-0 w-[540px] bg-tactical-surface border-l border-tactical-border shadow-2xl z-[1000] overflow-hidden flex flex-col">
+              <div className="p-4 border-b border-tactical-border flex items-center justify-between">
+                <h2 className="text-lg font-semibold text-text-primary">Live LangGraph Execution</h2>
+                <Button variant="ghost" size="sm" onClick={() => setIsSheetOpen(false)}>
+                  ✕
+                </Button>
+              </div>
               
-              <TabsContent value="brief" className="h-64 overflow-y-auto px-4">
-                {!finalBrief ? (
-                  <p className="text-text-muted text-sm">Awaiting final brief...</p>
-                ) : (
-                  <div className="space-y-3">
-                    <div>
-                      <h4 className="text-sm font-semibold text-tactical-sonar-teal mb-1">Mission Header</h4>
-                      <p className="text-sm text-text-primary">{finalBrief.mission_header?.mission_name}</p>
-                      <p className="text-xs text-text-muted">{finalBrief.mission_header?.mission_type}</p>
+              <div className="flex-1 overflow-y-auto p-4 space-y-4">
+                {/* ReactFlow Graph */}
+                <Card>
+                  <CardContent className="p-0">
+                    <div style={{ height: '400px' }}>
+                      <ReactFlow
+                        nodes={styledNodes}
+                        edges={styledEdges}
+                        nodeTypes={nodeTypes}
+                        fitView
+                        className="bg-tactical-surface"
+                      >
+                        <Background color="#223830" gap={16} />
+                        <Controls />
+                      </ReactFlow>
                     </div>
+                  </CardContent>
+                </Card>
+                
+                {/* Tabbed Telemetry Output */}
+                <Card className="flex flex-col">
+                  <Tabs defaultValue="trace" className="flex-1 flex flex-col">
+                    <TabsList className="px-4">
+                      <TabsTrigger value="trace">Trace</TabsTrigger>
+                      <TabsTrigger value="sops">SOPs</TabsTrigger>
+                      <TabsTrigger value="ml">ML</TabsTrigger>
+                      <TabsTrigger value="brief">Brief</TabsTrigger>
+                    </TabsList>
                     
-                    {finalBrief.mission_plan && (
-                      <div>
-                        <h4 className="text-sm font-semibold text-tactical-sonar-teal mb-1">Objective</h4>
-                        <p className="text-sm text-text-primary">{finalBrief.mission_plan.objective}</p>
-                      </div>
-                    )}
+                    <TabsContent value="trace" className="px-4 py-2">
+                      <Terminal
+                        status={isStreaming ? 'streaming' : 'idle'}
+                        title="LANGGRAPH SSE TELEMETRY"
+                        sequence={false}
+                        maxHeight={256}
+                      >
+                        {executionTrace.length === 0 ? (
+                          <TypingAnimation
+                            text="AWAITING MISSION LAUNCH... SYSTEM STANDING BY"
+                            duration={22}
+                            className="text-text-muted"
+                          />
+                        ) : (
+                          executionTrace.map((line, idx) => (
+                            <AnimatedSpan key={idx} duration={150} delay={idx * 20}>
+                              <div className={`
+                                ${line.includes('[START]') ? 'text-tactical-sonar-teal' : ''}
+                                ${line.includes('[NODE]') ? 'text-blue-400' : ''}
+                                ${line.includes('[REPLAN]') ? 'text-yellow-400' : ''}
+                                ${line.includes('[AUTH HOLD]') || line.includes('[INTERRUPT]') ? 'text-orange-400' : ''}
+                                ${line.includes('[COMPLETE]') || line.includes('[APPROVED]') ? 'text-green-400' : ''}
+                                ${line.includes('[ERROR]') || line.includes('[ABORTED]') ? 'text-red-400' : ''}
+                                ${!line.match(/\[(START|NODE|REPLAN|AUTH HOLD|INTERRUPT|COMPLETE|APPROVED|ERROR|ABORTED)\]/) ? 'text-text-secondary' : ''}
+                              `}>
+                                {line}
+                              </div>
+                            </AnimatedSpan>
+                          ))
+                        )}
+                      </Terminal>
+                    </TabsContent>
                     
-                    {finalBrief.risk_assessment && (
-                      <div>
-                        <h4 className="text-sm font-semibold text-tactical-sonar-teal mb-1">Risk Assessment</h4>
-                        <Badge variant={
-                          finalBrief.risk_assessment.risk_level === 'CRITICAL' ? 'critical' :
-                          finalBrief.risk_assessment.risk_level === 'HIGH' ? 'caution' : 'nominal'
-                        }>
-                          {finalBrief.risk_assessment.risk_level} (Score: {finalBrief.risk_assessment.risk_score})
-                        </Badge>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </TabsContent>
-            </Tabs>
-          </CardContent>
-        </Card>
+                    <TabsContent value="sops" className="max-h-64 overflow-y-auto px-4">
+                      {sopCitations.length === 0 ? (
+                        <p className="text-text-muted text-sm">No doctrine citations yet...</p>
+                      ) : (
+                        <div className="space-y-3">
+                          {sopCitations.map((cit, idx) => (
+                            <div key={idx} className="p-3 border border-tactical-border rounded bg-tactical-structure">
+                              <div className="flex items-center justify-between mb-2">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <Badge variant="neutral" className="font-mono text-xs">
+                                    {cit.source || cit.document_name}
+                                  </Badge>
+                                  {cit.section && (
+                                    <Badge variant="neutral" className="font-mono text-xs">
+                                      § {cit.section}
+                                    </Badge>
+                                  )}
+                                </div>
+                                {/* Visual RRF relevance meter bar */}
+                                <div className="flex items-center gap-2">
+                                  <div className="w-16 h-2 bg-[#0E1513] rounded-full overflow-hidden">
+                                    <div
+                                      className="h-full bg-tactical-sonar-teal rounded-full"
+                                      style={{ width: `${Math.min((cit.score || 0) * 100, 100)}%` }}
+                                    />
+                                  </div>
+                                  <span className="text-xs text-tactical-sonar-teal font-mono font-semibold whitespace-nowrap">
+                                    {cit.score?.toFixed(3) || 'N/A'}
+                                  </span>
+                                </div>
+                              </div>
+                              <p className="text-sm text-text-primary leading-relaxed">
+                                {(cit.text || cit.content || '')
+                                  .replace(/^#{1,3}\s+/gm, '')
+                                  .replace(/\*\*/g, '')
+                                  .trim()}
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </TabsContent>
+                    
+                    <TabsContent value="ml" className="max-h-64 overflow-y-auto px-4">
+                      {!mlReport ? (
+                        <p className="text-text-muted text-sm">No ML report yet...</p>
+                      ) : (
+                        <div className="space-y-2">
+                          <p className="text-sm text-text-primary">
+                            Total Assets: <span className="font-mono">{mlReport.total_assets}</span>
+                          </p>
+                          <p className="text-sm text-text-primary">
+                            Healthy: <span className="font-mono text-status-nominal">{mlReport.healthy_assets}</span>
+                          </p>
+                          <p className="text-sm text-text-primary">
+                            Critical: <span className="font-mono text-status-critical">{mlReport.critical_assets}</span>
+                          </p>
+                        </div>
+                      )}
+                    </TabsContent>
+                    
+                    <TabsContent value="brief" className="max-h-64 overflow-y-auto px-4">
+                      {!finalBrief ? (
+                        <p className="text-text-muted text-sm">Awaiting final brief...</p>
+                      ) : (
+                        <div className="space-y-3">
+                          <div>
+                            <h4 className="text-sm font-semibold text-tactical-sonar-teal mb-1">Mission Header</h4>
+                            <p className="text-sm text-text-primary">{finalBrief.mission_header?.mission_name}</p>
+                            <p className="text-xs text-text-muted">{finalBrief.mission_header?.mission_type}</p>
+                          </div>
+                          
+                          {finalBrief.mission_plan && (
+                            <div>
+                              <h4 className="text-sm font-semibold text-tactical-sonar-teal mb-1">Objective</h4>
+                              <p className="text-sm text-text-primary">{finalBrief.mission_plan.objective}</p>
+                            </div>
+                          )}
+                          
+                          {finalBrief.risk_assessment && (
+                            <div>
+                              <h4 className="text-sm font-semibold text-tactical-sonar-teal mb-1">Risk Assessment</h4>
+                              <Badge variant={
+                                finalBrief.risk_assessment.risk_level === 'CRITICAL' ? 'critical' :
+                                finalBrief.risk_assessment.risk_level === 'HIGH' ? 'caution' : 'nominal'
+                              }>
+                                {finalBrief.risk_assessment.risk_level} (Score: {finalBrief.risk_assessment.risk_score})
+                              </Badge>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </TabsContent>
+                  </Tabs>
+                </Card>
+              </div>
+            </div>
+          </>
+        )}
       </div>
       
-      {/* Commander Approval Modal (HITL) */}
+      {/* MOBILE LAYOUT (< lg): Stacked flow */}
+      <div className="lg:hidden flex flex-col relative">
+        <TacticalDotGrid />
+        
+        {/* Interactive Map at Top */}
+        <div className="h-[45vh] min-h-[300px] relative z-0">
+          <MapContainer
+            center={DEFAULT_CENTER}
+            zoom={DEFAULT_ZOOM}
+            style={{ height: '100%', width: '100%' }}
+            className="z-0"
+          >
+            <TileLayer
+              url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+              attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>'
+              className="tactical-map-tiles"
+            />
+            
+            <MapClickHandler onAddWaypoint={addWaypoint} />
+            <MapAutoFit waypoints={waypoints} />
+            <MapResizeWatcher />
+            
+            {waypoints.map((wp, idx) => {
+              const isWaypoint1 = idx === 0;
+              const isViolated = routeAnalysis?.reserve_rule_violated;
+              const pingColor = isViolated ? '#EF4444' : '#2DD4BF';
+              const markerBg = isViolated ? '#EF4444' : '#2DD4BF';
+              
+              const icon = L.divIcon({
+                className: 'custom-waypoint-marker',
+                html: `<div style="
+                  position: relative;
+                  width: 32px; 
+                  height: 32px; 
+                  background: ${markerBg}; 
+                  border: 2px solid #0E1513; 
+                  border-radius: 50%; 
+                  display: flex; 
+                  align-items: center; 
+                  justify-content: center; 
+                  color: #0E1513; 
+                  font-weight: 700; 
+                  font-size: 14px;
+                  font-family: 'Geist Mono', monospace;
+                  box-shadow: 0 0 8px rgba(45, 212, 191, 0.6);
+                ">
+                  ${isWaypoint1 ? `<span class="waypoint-radar-ping" style="
+                    position: absolute;
+                    top: 0;
+                    left: 0;
+                    width: 100%;
+                    height: 100%;
+                    border-radius: 50%;
+                    background: ${pingColor};
+                  "></span>` : ''}
+                  <span style="position: relative; z-index: 1;">${idx + 1}</span>
+                </div>`,
+                iconSize: [32, 32],
+                iconAnchor: [16, 16]
+              });
+              
+              return (
+                <Marker 
+                  key={idx} 
+                  position={[wp.latitude, wp.longitude]}
+                  icon={icon}
+                  title={`WP ${idx + 1}`}
+                />
+              );
+            })}
+            
+            {waypoints.length >= 2 && (
+              <Polyline
+                positions={waypoints.map(wp => [wp.latitude, wp.longitude])}
+                pathOptions={{
+                  color: '#2DD4BF',
+                  weight: 3,
+                  opacity: 0.8,
+                  dashArray: '10, 5'
+                }}
+              />
+            )}
+            
+            {waypoints.length > 0 && (
+              <Circle
+                center={[waypoints[0].latitude, waypoints[0].longitude]}
+                radius={ASSET_SAFE_RADIUS[assetType] || ASSET_SAFE_RADIUS.uav}
+                pathOptions={{
+                  color: routeAnalysis?.reserve_rule_violated ? '#EF4444' : '#2DD4BF',
+                  weight: 2,
+                  opacity: 0.6,
+                  dashArray: '5, 5',
+                  fillOpacity: 0.1
+                }}
+              />
+            )}
+          </MapContainer>
+        </div>
+        
+        {/* Content Below Map */}
+        <div className="flex-1 overflow-y-auto p-4 space-y-4 relative z-10">
+          {/* Compact Telemetry HUD Strip */}
+          {(weather || routeAnalysis) && (
+            <Card>
+              <CardContent className="py-3">
+                <div className="grid grid-cols-2 gap-3">
+                  {weather && (
+                    <>
+                      <div className="flex items-center gap-2">
+                        <Waves className="w-4 h-4 text-text-secondary" />
+                        <div>
+                          <p className="text-xs text-text-muted">Wave Height</p>
+                          <p className="text-sm font-mono text-text-primary">{weather.wave_height_m}m</p>
+                        </div>
+                      </div>
+                      
+                      <div className="flex items-center gap-2">
+                        <Wind className="w-4 h-4 text-text-secondary" />
+                        <div>
+                          <p className="text-xs text-text-muted">Wind Speed</p>
+                          <p className="text-sm font-mono text-text-primary">{weather.wind_speed_knots}kt</p>
+                        </div>
+                      </div>
+                      
+                      <div className="flex items-center gap-2">
+                        <Navigation className="w-4 h-4 text-text-secondary" />
+                        <div>
+                          <p className="text-xs text-text-muted">Sea State</p>
+                          <p className="text-sm font-mono text-text-primary">DS-{weather.douglas_sea_state}</p>
+                        </div>
+                      </div>
+                    </>
+                  )}
+                  
+                  {routeAnalysis && (
+                    <div className="flex items-center gap-2">
+                      <Battery className="w-4 h-4 text-text-secondary" />
+                      <div>
+                        <p className="text-xs text-text-muted">Battery</p>
+                        <p className={`text-sm font-mono font-semibold ${
+                          routeAnalysis.reserve_rule_violated 
+                            ? 'text-status-critical' 
+                            : 'text-status-nominal'
+                        }`}>
+                          {routeAnalysis.battery_reserve_pct}%
+                        </p>
+                      </div>
+                    </div>
+                  )}
+                </div>
+                
+                {routeAnalysis && (
+                  <div className="mt-3 pt-3 border-t border-tactical-border">
+                    <p className="text-xs text-text-muted">
+                      Total Distance: <span className="text-text-primary font-mono">{routeAnalysis.total_distance_nm} NM</span>
+                      {routeAnalysis.reserve_rule_violated && (
+                        <Badge variant="critical" className="ml-2">RESERVE VIOLATION</Badge>
+                      )}
+                    </p>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          )}
+          
+          {/* Mission Control Card */}
+          <Card>
+            <CardHeader>
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <MapIcon className="w-5 h-5 text-tactical-sonar-teal" />
+                  <CardTitle>Mission Control</CardTitle>
+                </div>
+              </div>
+            </CardHeader>
+            
+            <CardContent className="space-y-3">
+              <div className="flex gap-2">
+                <Button 
+                  size="sm" 
+                  variant="secondary"
+                  onClick={() => loadScenario('coastal')}
+                  disabled={isStreaming}
+                  className="flex-1"
+                >
+                  Coastal
+                </Button>
+                <Button 
+                  size="sm" 
+                  variant="secondary"
+                  onClick={() => loadScenario('deepSea')}
+                  disabled={isStreaming}
+                  className="flex-1"
+                >
+                  Deep Sea
+                </Button>
+                <Button 
+                  size="sm" 
+                  variant="ghost"
+                  onClick={clearWaypoints}
+                  disabled={isStreaming}
+                >
+                  <Trash2 className="w-4 h-4" />
+                </Button>
+              </div>
+              
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs text-text-muted block mb-1">Mission Type</label>
+                  <Select 
+                    value={missionType} 
+                    onChange={(e) => setMissionType(e.target.value)}
+                    disabled={isStreaming}
+                  >
+                    <option value="Reconnaissance">Reconnaissance</option>
+                    <option value="Surveillance">Surveillance</option>
+                    <option value="Patrol">Patrol</option>
+                    <option value="Search & Rescue">Search & Rescue</option>
+                  </Select>
+                </div>
+                
+                <div>
+                  <label className="text-xs text-text-muted block mb-1">Threat Level</label>
+                  <Select 
+                    value={threatLevel} 
+                    onChange={(e) => setThreatLevel(e.target.value)}
+                    disabled={isStreaming}
+                  >
+                    <option value="low">Low</option>
+                    <option value="medium">Medium</option>
+                    <option value="high">High</option>
+                  </Select>
+                </div>
+                
+                <div>
+                  <label className="text-xs text-text-muted block mb-1">UAV/Drones</label>
+                  <Input 
+                    type="number" 
+                    value={droneCount} 
+                    onChange={(e) => setDroneCount(parseInt(e.target.value))}
+                    min={0}
+                    max={10}
+                    disabled={isStreaming}
+                  />
+                </div>
+                
+                <div>
+                  <label className="text-xs text-text-muted block mb-1">AUVs</label>
+                  <Input 
+                    type="number" 
+                    value={auvCount} 
+                    onChange={(e) => setAuvCount(parseInt(e.target.value))}
+                    min={0}
+                    max={5}
+                    disabled={isStreaming}
+                  />
+                </div>
+              </div>
+              
+              <Button 
+                variant="primary" 
+                className="w-full"
+                onClick={launchMission}
+                disabled={isStreaming || waypoints.length < 2}
+              >
+                <Zap className="w-4 h-4" />
+                {isStreaming ? 'Mission In Progress...' : 'Launch Mission'}
+              </Button>
+            </CardContent>
+          </Card>
+          
+          {/* Sticky "View LangGraph" Button (Mobile) */}
+          <div className="sticky bottom-4 z-[400]">
+            <Button
+              variant={isStreaming ? "primary" : "secondary"}
+              onClick={() => setIsSheetOpen(true)}
+              className="w-full shadow-xl"
+            >
+              <div className="flex items-center gap-2">
+                {isStreaming && (
+                  <div className="w-2 h-2 bg-tactical-sonar-teal rounded-full animate-pulse" />
+                )}
+                <span className="font-mono">View LangGraph Execution</span>
+              </div>
+            </Button>
+          </div>
+        </div>
+        
+        {/* Full-Width LangGraph Sheet (Mobile) */}
+        {isSheetOpen && (
+          <>
+            {/* Backdrop */}
+            <div 
+              className="fixed inset-0 bg-black/60 z-[999]"
+              onClick={() => setIsSheetOpen(false)}
+            />
+            
+            {/* Sheet Panel */}
+            <div className="fixed inset-x-0 top-0 bottom-0 bg-tactical-surface z-[1000] overflow-hidden flex flex-col">
+              <div className="p-4 border-b border-tactical-border flex items-center justify-between">
+                <h2 className="text-lg font-semibold text-text-primary">LangGraph Execution</h2>
+                <Button variant="ghost" size="sm" onClick={() => setIsSheetOpen(false)}>
+                  ✕
+                </Button>
+              </div>
+              
+              <div className="flex-1 overflow-y-auto p-4 space-y-4">
+                {/* ReactFlow Graph */}
+                <Card>
+                  <CardContent className="p-0">
+                    <div style={{ height: '300px' }}>
+                      <ReactFlow
+                        nodes={styledNodes}
+                        edges={styledEdges}
+                        nodeTypes={nodeTypes}
+                        fitView
+                        className="bg-tactical-surface"
+                      >
+                        <Background color="#223830" gap={16} />
+                        <Controls />
+                      </ReactFlow>
+                    </div>
+                  </CardContent>
+                </Card>
+                
+                {/* Tabbed Telemetry Output */}
+                <Card className="flex flex-col">
+                  <Tabs defaultValue="trace" className="flex-1 flex flex-col">
+                    <TabsList className="px-4">
+                      <TabsTrigger value="trace">Trace</TabsTrigger>
+                      <TabsTrigger value="sops">SOPs</TabsTrigger>
+                      <TabsTrigger value="ml">ML</TabsTrigger>
+                      <TabsTrigger value="brief">Brief</TabsTrigger>
+                    </TabsList>
+                    
+                    <TabsContent value="trace" className="px-4 py-2">
+                      <Terminal
+                        status={isStreaming ? 'streaming' : 'idle'}
+                        title="LANGGRAPH SSE TELEMETRY"
+                        sequence={false}
+                        maxHeight={256}
+                      >
+                        {executionTrace.length === 0 ? (
+                          <TypingAnimation
+                            text="AWAITING MISSION LAUNCH... SYSTEM STANDING BY"
+                            duration={22}
+                            className="text-text-muted"
+                          />
+                        ) : (
+                          executionTrace.map((line, idx) => (
+                            <AnimatedSpan key={idx} duration={150} delay={idx * 20}>
+                              <div className={`
+                                ${line.includes('[START]') ? 'text-tactical-sonar-teal' : ''}
+                                ${line.includes('[NODE]') ? 'text-blue-400' : ''}
+                                ${line.includes('[REPLAN]') ? 'text-yellow-400' : ''}
+                                ${line.includes('[AUTH HOLD]') || line.includes('[INTERRUPT]') ? 'text-orange-400' : ''}
+                                ${line.includes('[COMPLETE]') || line.includes('[APPROVED]') ? 'text-green-400' : ''}
+                                ${line.includes('[ERROR]') || line.includes('[ABORTED]') ? 'text-red-400' : ''}
+                                ${!line.match(/\[(START|NODE|REPLAN|AUTH HOLD|INTERRUPT|COMPLETE|APPROVED|ERROR|ABORTED)\]/) ? 'text-text-secondary' : ''}
+                              `}>
+                                {line}
+                              </div>
+                            </AnimatedSpan>
+                          ))
+                        )}
+                      </Terminal>
+                    </TabsContent>
+                    
+                    <TabsContent value="sops" className="max-h-64 overflow-y-auto px-4">
+                      {sopCitations.length === 0 ? (
+                        <p className="text-text-muted text-sm">No doctrine citations yet...</p>
+                      ) : (
+                        <div className="space-y-3">
+                          {sopCitations.map((cit, idx) => (
+                            <div key={idx} className="p-3 border border-tactical-border rounded bg-tactical-structure">
+                              <div className="flex items-center justify-between mb-2">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <Badge variant="neutral" className="font-mono text-xs">
+                                    {cit.source || cit.document_name}
+                                  </Badge>
+                                  {cit.section && (
+                                    <Badge variant="neutral" className="font-mono text-xs">
+                                      § {cit.section}
+                                    </Badge>
+                                  )}
+                                </div>
+                                {/* Visual RRF relevance meter bar */}
+                                <div className="flex items-center gap-2">
+                                  <div className="w-16 h-2 bg-[#0E1513] rounded-full overflow-hidden">
+                                    <div
+                                      className="h-full bg-tactical-sonar-teal rounded-full"
+                                      style={{ width: `${Math.min((cit.score || 0) * 100, 100)}%` }}
+                                    />
+                                  </div>
+                                  <span className="text-xs text-tactical-sonar-teal font-mono font-semibold whitespace-nowrap">
+                                    {cit.score?.toFixed(3) || 'N/A'}
+                                  </span>
+                                </div>
+                              </div>
+                              <p className="text-sm text-text-primary leading-relaxed">
+                                {(cit.text || cit.content || '')
+                                  .replace(/^#{1,3}\s+/gm, '')
+                                  .replace(/\*\*/g, '')
+                                  .trim()}
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </TabsContent>
+                    
+                    <TabsContent value="ml" className="max-h-64 overflow-y-auto px-4">
+                      {!mlReport ? (
+                        <p className="text-text-muted text-sm">No ML report yet...</p>
+                      ) : (
+                        <div className="space-y-2">
+                          <p className="text-sm text-text-primary">
+                            Total Assets: <span className="font-mono">{mlReport.total_assets}</span>
+                          </p>
+                          <p className="text-sm text-text-primary">
+                            Healthy: <span className="font-mono text-status-nominal">{mlReport.healthy_assets}</span>
+                          </p>
+                          <p className="text-sm text-text-primary">
+                            Critical: <span className="font-mono text-status-critical">{mlReport.critical_assets}</span>
+                          </p>
+                        </div>
+                      )}
+                    </TabsContent>
+                    
+                    <TabsContent value="brief" className="max-h-64 overflow-y-auto px-4">
+                      {!finalBrief ? (
+                        <p className="text-text-muted text-sm">Awaiting final brief...</p>
+                      ) : (
+                        <div className="space-y-3">
+                          <div>
+                            <h4 className="text-sm font-semibold text-tactical-sonar-teal mb-1">Mission Header</h4>
+                            <p className="text-sm text-text-primary">{finalBrief.mission_header?.mission_name}</p>
+                            <p className="text-xs text-text-muted">{finalBrief.mission_header?.mission_type}</p>
+                          </div>
+                          
+                          {finalBrief.mission_plan && (
+                            <div>
+                              <h4 className="text-sm font-semibold text-tactical-sonar-teal mb-1">Objective</h4>
+                              <p className="text-sm text-text-primary">{finalBrief.mission_plan.objective}</p>
+                            </div>
+                          )}
+                          
+                          {finalBrief.risk_assessment && (
+                            <div>
+                              <h4 className="text-sm font-semibold text-tactical-sonar-teal mb-1">Risk Assessment</h4>
+                              <Badge variant={
+                                finalBrief.risk_assessment.risk_level === 'CRITICAL' ? 'critical' :
+                                finalBrief.risk_assessment.risk_level === 'HIGH' ? 'caution' : 'nominal'
+                              }>
+                                {finalBrief.risk_assessment.risk_level} (Score: {finalBrief.risk_assessment.risk_score})
+                              </Badge>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </TabsContent>
+                  </Tabs>
+                </Card>
+              </div>
+            </div>
+          </>
+        )}
+      </div>
+      
+      {/* Commander Approval Modal (HITL) - renders above everything */}
       <CommanderApprovalModal
         open={showApprovalModal}
         payload={approvalPayload}
         onApprove={handleApprove}
         onAbort={handleAbort}
       />
-    </div>
+    </>
   );
 };

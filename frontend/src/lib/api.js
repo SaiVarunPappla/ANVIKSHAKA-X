@@ -42,6 +42,23 @@ api.interceptors.response.use(
   }
 )
 
+/**
+ * Send chat message with optional depth mode, conversation history, and attachments
+ * @param {string} message - User message
+ * @param {string} depth - Depth mode: 'swift', 'clever', or 'deep'
+ * @param {Array} history - Last 8 conversation turns [{role, text}, ...]
+ * @param {Array} attachments - Attached files [{name, text}, ...]
+ */
+export const sendChatMessage = async (message, depth = 'clever', history = [], attachments = []) => {
+  const response = await api.post('/chat', {
+    message,
+    depth,
+    history,
+    attachments
+  });
+  return response.data;
+};
+
 // ==================== V2 API Methods (Step 5A - Mission Command Center) ====================
 
 /**

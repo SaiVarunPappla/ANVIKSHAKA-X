@@ -49,14 +49,14 @@ export const CommanderApprovalModal = ({ open, payload, onApprove, onAbort }) =>
           <div className="space-y-4">
             {/* Mission Header */}
             <div>
-              <p className="text-sm text-text-muted mb-1">Mission Type</p>
-              <p className="text-base text-text-primary font-semibold">{payload.mission_type}</p>
+              <p className="text-xs sm:text-sm text-text-muted mb-1">Mission Type</p>
+              <p className="text-sm sm:text-base text-text-primary font-semibold">{payload.mission_type}</p>
             </div>
             
             {/* Risk Assessment */}
             <div>
-              <p className="text-sm text-text-muted mb-2">Risk Assessment</p>
-              <div className="flex items-center gap-2 mb-2">
+              <p className="text-xs sm:text-sm text-text-muted mb-2">Risk Assessment</p>
+              <div className="flex flex-wrap items-center gap-2 mb-2">
                 <Badge variant={riskVariant}>
                   {payload.risk_level} RISK
                 </Badge>
@@ -68,7 +68,7 @@ export const CommanderApprovalModal = ({ open, payload, onApprove, onAbort }) =>
               {payload.risk_factors && payload.risk_factors.length > 0 && (
                 <div className="space-y-1 mt-2">
                   {payload.risk_factors.map((factor, idx) => (
-                    <div key={idx} className="flex items-start gap-2 text-sm">
+                    <div key={idx} className="flex items-start gap-2 text-xs sm:text-sm">
                       <XCircle className="w-4 h-4 text-status-critical mt-0.5 flex-shrink-0" />
                       <span className="text-text-primary">{factor}</span>
                     </div>
@@ -78,7 +78,7 @@ export const CommanderApprovalModal = ({ open, payload, onApprove, onAbort }) =>
             </div>
             
             {/* Weather Conditions */}
-            <div className="grid grid-cols-2 gap-4 p-3 bg-tactical-surface border border-tactical-border">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-3 bg-tactical-surface border border-tactical-border">
               <div>
                 <p className="text-xs text-text-muted">Weather Rating</p>
                 <Badge variant={
@@ -121,7 +121,7 @@ export const CommanderApprovalModal = ({ open, payload, onApprove, onAbort }) =>
             {/* Naval SOP Citations */}
             {payload.rag_citations && payload.rag_citations.length > 0 && (
               <div>
-                <p className="text-sm text-text-muted mb-2">Relevant Naval SOPs</p>
+                <p className="text-xs sm:text-sm text-text-muted mb-2">Relevant Naval SOPs</p>
                 <div className="space-y-2">
                   {payload.rag_citations.map((cit, idx) => (
                     <div key={idx} className="text-xs border-l-2 border-tactical-sonar-teal pl-2">
@@ -139,7 +139,7 @@ export const CommanderApprovalModal = ({ open, payload, onApprove, onAbort }) =>
             
             {/* Commander Note Input */}
             <div>
-              <label className="text-sm text-text-muted block mb-2">
+              <label className="text-xs sm:text-sm text-text-muted block mb-2">
                 Commander's Note (Optional)
               </label>
               <Input
@@ -151,17 +151,18 @@ export const CommanderApprovalModal = ({ open, payload, onApprove, onAbort }) =>
             </div>
             
             {/* Warning Message */}
-            <div className="p-3 bg-status-caution bg-opacity-10 border border-status-caution text-status-caution text-sm">
+            <div className="p-3 bg-status-caution bg-opacity-10 border border-status-caution text-status-caution text-xs sm:text-sm">
               <p className="font-semibold">Mission authorization required due to elevated risk factors.</p>
               <p className="mt-1">Review all telemetry and doctrine citations before proceeding.</p>
             </div>
           </div>
         </DialogBody>
         
-        <DialogFooter>
+        <DialogFooter className="flex flex-col sm:flex-row gap-2 sm:gap-3">
           <Button
             variant="danger"
             onClick={handleAbort}
+            className="w-full sm:w-auto"
           >
             <XCircle className="w-4 h-4" />
             ABORT MISSION
@@ -170,6 +171,7 @@ export const CommanderApprovalModal = ({ open, payload, onApprove, onAbort }) =>
           <Button
             variant="primary"
             onClick={handleApprove}
+            className="w-full sm:w-auto"
           >
             <CheckCircle className="w-4 h-4" />
             AUTHORIZE & RESUME

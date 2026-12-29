@@ -4,9 +4,11 @@ import { Search, Database, Cpu, Radio } from 'lucide-react';
 import { getHealth } from '../../lib/api';
 import { Badge } from '../ui/Badge';
 import CommandPalette from '../ui/CommandPalette';
+import { SidebarToggle } from '../ui/SidebarPrimitives';
 
 const pageTitles = {
-  '/': 'Command Center',
+  '/': 'Overview',
+  '/command': 'Command Center',
   '/dashboard': 'Command Dashboard',
   '/fleet': 'Fleet & ML Maintenance',
   '/doctrine': 'Doctrine Vault',
@@ -15,7 +17,7 @@ const pageTitles = {
 };
 
 /**
- * Top Navigation with Live System Telemetry + Command Palette
+ * Top Navigation with Live System Telemetry + Command Palette + Mobile Menu
  * Wired directly to GET /api/health + Ctrl+K Command Palette
  */
 export const Navbar = () => {
@@ -62,43 +64,46 @@ export const Navbar = () => {
   
   return (
     <>
-      <nav className="h-16 bg-tactical-panel border-b border-tactical-border flex items-center justify-between px-6">
+      <nav className="h-12 bg-tactical-panel border-b border-tactical-border flex items-center justify-between px-4 md:px-6">
+        {/* Mobile Menu Button */}
+        <SidebarToggle />
+        
         {/* Title */}
         <div className="flex-1">
-          <h2 className="text-lg font-bold text-text-primary tracking-tight">
+          <h2 className="text-base md:text-lg font-bold text-text-primary tracking-tight">
             {title}
           </h2>
         </div>
         
         {/* Center: Telemetry Badges + Command Palette Trigger */}
-        <div className="flex items-center gap-3">
-          {/* Telemetry Status Badges */}
+        <div className="flex items-center gap-2 md:gap-3">
+          {/* Telemetry Status Badges - Hide labels on mobile */}
           {!loading && health && (
-            <div className="flex items-center gap-2 px-3 py-1.5 bg-tactical-canvas border border-tactical-border rounded-md">
-              <div className="flex items-center gap-1.5">
-                <Database className="w-3.5 h-3.5 text-tactical-sonar-teal" />
+            <div className="flex items-center gap-1.5 md:gap-2 px-2 md:px-3 py-1.5 bg-tactical-canvas border border-tactical-border rounded-md">
+              <div className="flex items-center gap-1 md:gap-1.5">
+                <Database className="w-3 md:w-3.5 h-3 md:h-3.5 text-tactical-sonar-teal" />
                 <span className={`w-1.5 h-1.5 rounded-full ${
                   health.database === 'connected' && health.pgvector_enabled 
                     ? 'bg-tactical-sonar-teal' 
                     : 'bg-gray-600'
                 }`} />
-                <span className="text-[10px] font-mono text-text-muted">NEON</span>
+                <span className="hidden sm:inline text-[10px] font-mono text-text-muted">NEON</span>
               </div>
               <div className="w-px h-3 bg-tactical-border" />
-              <div className="flex items-center gap-1.5">
-                <Cpu className="w-3.5 h-3.5 text-tactical-sonar-teal" />
+              <div className="flex items-center gap-1 md:gap-1.5">
+                <Cpu className="w-3 md:w-3.5 h-3 md:h-3.5 text-tactical-sonar-teal" />
                 <span className={`w-1.5 h-1.5 rounded-full ${
                   health.ai_available ? 'bg-tactical-sonar-teal' : 'bg-gray-600'
                 }`} />
-                <span className="text-[10px] font-mono text-text-muted">GEMINI</span>
+                <span className="hidden sm:inline text-[10px] font-mono text-text-muted">GEMINI</span>
               </div>
               <div className="w-px h-3 bg-tactical-border" />
-              <div className="flex items-center gap-1.5">
-                <Radio className="w-3.5 h-3.5 text-tactical-sonar-teal" />
+              <div className="flex items-center gap-1 md:gap-1.5">
+                <Radio className="w-3 md:w-3.5 h-3 md:h-3.5 text-tactical-sonar-teal" />
                 <span className={`w-1.5 h-1.5 rounded-full ${
                   health.ml_model_loaded ? 'bg-tactical-sonar-teal' : 'bg-gray-600'
                 }`} />
-                <span className="text-[10px] font-mono text-text-muted">RF ML</span>
+                <span className="hidden sm:inline text-[10px] font-mono text-text-muted">RF ML</span>
               </div>
             </div>
           )}
@@ -106,15 +111,15 @@ export const Navbar = () => {
           {/* Command Palette Trigger */}
           <button
             onClick={() => setPaletteOpen(true)}
-            className="flex items-center gap-2 px-3 py-1.5 bg-tactical-canvas border border-tactical-border rounded-md hover:bg-tactical-panel hover:border-tactical-sonar-teal/30 transition-colors group"
+            className="flex items-center gap-2 px-2 md:px-3 py-1.5 bg-tactical-canvas border border-tactical-border rounded-md hover:bg-tactical-panel hover:border-tactical-sonar-teal/30 transition-colors group"
           >
             <Search className="w-3.5 h-3.5 text-text-muted group-hover:text-tactical-sonar-teal" />
-            <span className="text-xs font-mono text-text-muted group-hover:text-tactical-sonar-teal">Ctrl+K</span>
+            <span className="hidden sm:inline text-xs font-mono text-text-muted group-hover:text-tactical-sonar-teal">Ctrl+K</span>
           </button>
         </div>
         
-        {/* Clock */}
-        <div className="flex-1 text-right">
+        {/* Clock - Hide on mobile */}
+        <div className="hidden md:block flex-1 text-right">
           <p className="text-sm font-mono font-bold text-tactical-sonar-teal tabular-nums">
             {time.toLocaleTimeString('en-GB')}
           </p>

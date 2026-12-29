@@ -32,6 +32,7 @@ export default {
       fontFamily: {
         sans: ['Geist', 'system-ui', 'sans-serif'],
         mono: ['Geist Mono', 'monospace'],
+        display: ['"Barlow Condensed"', 'Geist', 'sans-serif'],
       },
       boxShadow: {
         'tactical': '0 2px 8px rgba(0, 0, 0, 0.5)',

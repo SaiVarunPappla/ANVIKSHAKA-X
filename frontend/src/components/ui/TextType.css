@@ -1,0 +1,50 @@
+/* TextType MW4 Tactical Styling */
+
+.text-type-wrapper {
+  display: inline-flex;
+  align-items: center;
+  font-family: 'Geist Mono', monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.text-type-text {
+  white-space: pre-wrap;
+}
+
+.text-type-cursor {
+  display: inline-block;
+  margin-left: 2px;
+  background: #2DD4BF;
+  animation: none;
+}
+
+.text-type-cursor.block {
+  width: 8px;
+  height: 1.2em;
+  vertical-align: text-bottom;
+}
+
+.text-type-cursor.line {
+  width: 2px;
+  height: 1.2em;
+  vertical-align: text-bottom;
+}
+
+.text-type-cursor.underscore {
+  width: 8px;
+  height: 2px;
+  vertical-align: baseline;
+}
+
+.text-type-cursor.blink {
+  animation: cursor-blink 1s step-end infinite;
+}
+
+@keyframes cursor-blink {
+  0%, 50% {
+    opacity: 1;
+  }
+  51%, 100% {
+    opacity: 0;
+  }
+}
