@@ -4,14 +4,14 @@ main.py
 FastAPI application entry point for ANVIKSHAKA-X.
 """
 
-import os, sys, logging
+import os, sys, logging, httpx
 from datetime import datetime
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from database import engine, Base, SessionLocal
+from database import engine, Base, SessionLocal, enable_pgvector, DATABASE_URL
 from models import Mission, Asset
-from routers import mission, risk, maintenance, dashboard, chat, commander
+from routers import mission, risk, maintenance, dashboard, chat, commander, knowledge, tools, mission_v2
 from agents.base_agent import BaseAgent
 
 # Configure logging
@@ -52,11 +52,14 @@ app.add_middleware(
 )
 
 app.include_router(mission.router)
+app.include_router(mission_v2.router, prefix="/api/v2/missions", tags=["Mission V2 (LangGraph)"])
 app.include_router(risk.router)
 app.include_router(maintenance.router)
 app.include_router(dashboard.router)
 app.include_router(chat.router)
 app.include_router(commander.router)
+app.include_router(knowledge.router)
+app.include_router(tools.router)
 
 @app.on_event("startup")
 async def startup_init():
@@ -64,7 +67,16 @@ async def startup_init():
     logger.info("[Startup] ========================================")
     logger.info("[Startup] ANVIKSHAKA-X backend initializing...")
     logger.info("[Startup] ========================================")
-    logger.info(f"[Startup] Database URL prefix: {os.getenv('DATABASE_URL', 'sqlite:///./anvikshaka.db')[:30]}")
+    
+    # Mask database password in startup log
+    db_url = os.getenv('DATABASE_URL', 'sqlite:///./anvikshaka.db')
+    if db_url.startswith('postgresql'):
+        # Mask password: postgresql://user:PASSWORD@host/db -> postgresql://user:***@host/db
+        import re
+        masked_url = re.sub(r'://([^:]+):([^@]+)@', r'://\1:***@', db_url)
+        logger.info(f"[Startup] Database URL: {masked_url[:60]}...")
+    else:
+        logger.info(f"[Startup] Database URL: {db_url[:30]}")
     
     # Log AI configuration
     logger.info(f"[Startup] AI_PROVIDER: {os.getenv('AI_PROVIDER', 'auto')}")
@@ -84,6 +96,11 @@ async def startup_init():
         logger.info("[Startup] Creating database tables...")
         Base.metadata.create_all(bind=engine)
         logger.info("[Startup] Database tables created successfully")
+        
+        # Enable pgvector for RAG (Step 3)
+        pgvector_enabled = enable_pgvector()
+        if pgvector_enabled:
+            logger.info("[Startup] pgvector extension ready for RAG")
         
         # Only seed if explicitly enabled (avoid on serverless cold starts)
         if os.getenv("SEED_DATABASE", "false").lower() == "true":
@@ -117,27 +134,88 @@ async def list_routes():
     return {"routes": sorted(routes, key=lambda x: x["path"])}
 
 @app.get("/api/health")
-async def health():
-    """Health check endpoint with database connectivity test."""
+async def health(test_ai: bool = False):
+    """Health check endpoint with comprehensive system status.
+    
+    Args:
+        test_ai: If True, runs a live AI test (consumes quota). Default: False.
+    """
     from sqlalchemy import text
+    import os
+    from fastapi import Query
     
     health_status = {
         "status": "healthy", 
         "timestamp": datetime.utcnow().isoformat(),
     }
     
-    # Test AI provider
+    # Test database connectivity
+    try:
+        db = SessionLocal()
+        db.execute(text("SELECT 1"))
+        db.close()
+        health_status["database"] = "connected"
+        health_status["database_type"] = "postgresql" if DATABASE_URL.startswith("postgresql") else "sqlite"
+    except Exception as e:
+        logger.error(f"[Health] Database check failed: {e}")
+        health_status["database"] = "error"
+        health_status["database_error"] = str(e)
+        health_status["status"] = "degraded"
+    
+    # Test pgvector extension
+    if DATABASE_URL.startswith("postgresql"):
+        try:
+            db = SessionLocal()
+            result = db.execute(text("SELECT extname FROM pg_extension WHERE extname = 'vector';"))
+            pgvector_enabled = result.fetchone() is not None
+            db.close()
+            health_status["pgvector_enabled"] = pgvector_enabled
+        except Exception as e:
+            logger.error(f"[Health] pgvector check failed: {e}")
+            health_status["pgvector_enabled"] = False
+    else:
+        health_status["pgvector_enabled"] = False
+    
+    # Test AI provider (configuration only - no quota burn unless test_ai=true)
     try:
         base_agent = BaseAgent()
         ai_provider = base_agent.ai_provider
-        health_status["ai_provider"] = base_agent.get_ai_provider_name()
+        ai_provider_name = base_agent.get_ai_provider_name()
+        
+        # Build providers object with structured info
+        providers = {
+            "gemini_configured": bool(ai_provider.gemini_api_key) if hasattr(ai_provider, 'gemini_api_key') else False,
+            "openrouter_configured": bool(ai_provider.openrouter_api_key) if hasattr(ai_provider, 'openrouter_api_key') else False,
+            "groq_configured": bool(ai_provider.groq_api_key) if hasattr(ai_provider, 'groq_api_key') else False,
+            "ollama_reachable": False,
+            "ollama_model": None,
+            "active_provider": ai_provider_name,
+        }
+        
+        # Check Ollama reachability (fast probe, no hanging)
+        if hasattr(ai_provider, 'ollama_base_url') and hasattr(ai_provider, 'ollama_model'):
+            try:
+                probe_response = httpx.get(
+                    f"{ai_provider.ollama_base_url}/api/tags",
+                    timeout=1.5,
+                    follow_redirects=False
+                )
+                if probe_response.status_code == 200:
+                    providers["ollama_reachable"] = True
+                    providers["ollama_model"] = ai_provider.ollama_model
+                    providers["ollama_base_url"] = ai_provider.ollama_base_url
+            except (httpx.TimeoutException, httpx.ConnectError, httpx.HTTPError, Exception):
+                pass  # Ollama not reachable - leave as False
+        
+        health_status["providers"] = providers
+        health_status["ai_provider"] = ai_provider_name
         health_status["ai_available"] = base_agent.is_ai_available()
         health_status["ai_model"] = ai_provider.get_selected_model() if hasattr(ai_provider, 'get_selected_model') else None
         
-        # Test actual AI call with tiny prompt
-        if health_status["ai_available"] and health_status["ai_provider"] == "gemini":
+        # Only run live AI test if explicitly requested
+        if test_ai and health_status["ai_available"] and health_status["ai_provider"] == "gemini":
             try:
-                logger.info("[Health] Testing Gemini with tiny prompt...")
+                logger.info("[Health] Testing Gemini with tiny prompt (test_ai=true)...")
                 test_response = base_agent.call_llm("You are a test assistant.", "Reply with: OK", max_tokens=10)
                 if test_response:
                     health_status["ai_test"] = "success"
@@ -147,13 +225,10 @@ async def health():
                     logger.warning(f"[Health] AI test returned empty response")
             except Exception as test_err:
                 health_status["ai_test"] = f"error: {type(test_err).__name__}"
-                health_status["ai_available"] = False  # Mark as unavailable on test failure
+                health_status["ai_available"] = False
                 logger.error(f"[Health] AI test call failed: {type(test_err).__name__}: {test_err}")
-        elif health_status["ai_available"]:
-            # Ollama or other provider
-            health_status["ai_test"] = "skipped (non-gemini provider)"
         else:
-            health_status["ai_test"] = "unavailable"
+            health_status["ai_test"] = "skipped (not requested)"
             
     except Exception as e:
         logger.error(f"[Health] AI provider check failed: {e}")
@@ -162,18 +237,27 @@ async def health():
         health_status["ai_error"] = str(e)
         health_status["ai_test"] = f"error: {type(e).__name__}"
     
-    # Test database connectivity
+    # Test ML model
     try:
-        db = SessionLocal()
-        # SQLAlchemy 2.x requires text() wrapper for raw SQL
-        db.execute(text("SELECT 1"))
-        db.close()
-        health_status["database"] = "connected"
+        import sys
+        sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+        try:
+            from ml_engine.predict import predict_failure, _model, _load_model
+        except ImportError:
+            from ml.predict import predict_failure, _model, _load_model
+        
+        # Try to load model
+        model = _load_model()
+        
+        health_status["ml_model_loaded"] = model is not None
+        if model is not None:
+            health_status["ml_model_type"] = type(model).__name__
+        else:
+            health_status["ml_model_type"] = "heuristic_fallback"
     except Exception as e:
-        logger.error(f"[Health] Database check failed: {e}")
-        health_status["database"] = "error"
-        health_status["database_error"] = str(e)
-        health_status["status"] = "degraded"
+        logger.error(f"[Health] ML model check failed: {e}")
+        health_status["ml_model_loaded"] = False
+        health_status["ml_model_error"] = str(e)
     
     return health_status
 

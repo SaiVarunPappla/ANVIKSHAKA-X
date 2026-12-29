@@ -4,7 +4,7 @@ models.py
 
 ---------
 
-SQLAlchemy ORM models for all five tables.
+SQLAlchemy ORM models for all database tables.
 
 """
 
@@ -17,6 +17,8 @@ from sqlalchemy import (
    Column, Integer, String, Float, DateTime, Text, ForeignKey
 
 )
+
+from pgvector.sqlalchemy import Vector
 
 from database import Base
 
@@ -161,3 +163,69 @@ class AgentLog(Base):
    output_json = Column(Text, default="{}")
 
    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+
+
+
+class KnowledgeChunk(Base):
+
+   """
+
+   Stores document chunks with vector embeddings for hybrid RAG search.
+
+   
+
+   Each chunk represents a section of a source document with:
+
+   - Original text content
+
+   - 768-dimensional semantic embedding vector (Gemini embeddings)
+
+   - Metadata for citation (doc_name, section_title, position)
+
+   
+
+   Educational Note:
+
+   This table enables "semantic search" - finding relevant information by meaning,
+
+   not just exact keyword matches. The embedding column stores a vector (array of 768 numbers)
+
+   that represents the semantic meaning of the content. Similar concepts have similar vectors.
+
+   """
+
+   __tablename__ = "knowledge_chunks"
+
+
+
+   id = Column(Integer, primary_key=True, index=True)
+
+   
+
+   # Metadata for citation and filtering
+
+   doc_name = Column(String(200), nullable=False, index=True)
+
+   section_title = Column(String(500), nullable=False)
+
+   chunk_index = Column(Integer, nullable=False)  # Position within document
+
+   
+
+   # Content
+
+   content = Column(Text, nullable=False)
+
+   
+
+   # Vector embedding for semantic search (768 dimensions)
+
+   embedding = Column(Vector(768), nullable=False)
+
+   
+
+   # Timestamp
+
+   created_at = Column(DateTime, default=datetime.utcnow, nullable=False)

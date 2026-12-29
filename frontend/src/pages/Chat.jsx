@@ -1,299 +1,357 @@
-import { useState, useEffect, useRef } from 'react'
-import { motion } from 'framer-motion'
-import { Send, User, Cpu, Zap, MessageSquare } from 'lucide-react'
-import api from '../lib/api.js'
-import GlassCard from '../components/bits/GlassCard'
-import RadarScan from '../components/bits/RadarScan'
-import TypewriterText from '../components/bits/TypewriterText'
+import React, { useState, useEffect, useRef } from 'react';
+import { useLocation } from 'react-router-dom';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import { Card, CardHeader, CardTitle, CardContent } from '../components/ui/Card';
+import { Badge } from '../components/ui/Badge';
+import { TacticalDotGrid } from '../components/TacticalDotGrid';
+import TacticalCommsDeck from '../components/ui/TacticalCommsDeck';
+import TextType from '../components/ui/TextType';
+import { motion } from 'framer-motion';
+import { 
+  Cpu, 
+  User,
+  RefreshCw,
+  Trash2
+} from 'lucide-react';
+import { sendChatMessage } from '../lib/api';
+import api from '../lib/api';
 
-// Animation variants
-const containerVariants = {
-  hidden: { opacity: 0 },
-  visible: {
-    opacity: 1,
-    transition: {
-      staggerChildren: 0.1,
-      delayChildren: 0.1
-    }
-  }
-}
-
-const itemVariants = {
-  hidden: { opacity: 0, y: 20 },
-  visible: {
-    opacity: 1,
-    y: 0,
-    transition: {
-      duration: 0.4,
-      ease: 'easeOut'
-    }
-  }
-}
-
-const messageVariants = {
-  hidden: { opacity: 0, y: 10, scale: 0.95 },
-  visible: {
-    opacity: 1,
-    y: 0,
-    scale: 1,
-    transition: {
-      duration: 0.3,
-      ease: 'easeOut'
-    }
-  }
-}
-
+/**
+ * /chat — AI Intelligence & Tactical Chat Console
+ * 
+ * Layout:
+ * - Compact hero header with pulsing LED + live TextType datalink ticker + AI status pill
+ * - Scrollable conversation stream (#040C07 card with #82CB15 border, clean Markdown rendering)
+ * - Bottom hardware console (TacticalCommsDeck 3D unit)
+ * 
+ * Features:
+ * - Full conversation history passed to backend for context-aware follow-ups
+ * - Attachment support (.md/.txt files via ATTACH hardware key)
+ * - Depth mode selection (SWIFT / CLEVER / DEEP via rotary knob)
+ * - Clean Markdown rendering with remark-gfm (tables, lists, inline code, tactical callouts)
+ * - Prefill support via location.state.prefill (from Dashboard "Analyze" / Fleet "Dispatch")
+ * - Clear Session button when messages exist
+ * - ZERO Ctrl+K conflict (global Command Palette must keep working)
+ */
 export default function Chat() {
-  const [messages, setMessages] = useState([{ id: 1, role: 'ai', text: "ANVIKSHA online. How can I assist, Commander?" }])
-  const [input, setInput] = useState('')
-  const [loading, setLoading] = useState(false)
-  const [aiStatus, setAiStatus] = useState({ online: false, provider: 'unknown', checking: true, fallback_reason: null })
-  const messagesEndRef = useRef(null)
-
+  const location = useLocation();
+  const [messages, setMessages] = useState([
+    { 
+      id: 1, 
+      role: 'assistant', 
+      text: 'ANVIKSHAKA-X omniscient intelligence core online. Live telemetry synced. Standing by for transmission, Commander.',
+      depth: 'clever',
+      timestamp: new Date().toISOString()
+    }
+  ]);
+  const [loading, setLoading] = useState(false);
+  const [aiStatus, setAiStatus] = useState({ 
+    online: false, 
+    provider: 'unknown', 
+    checking: true 
+  });
+  const messagesEndRef = useRef(null);
+  
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [messages, loading])
-
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages, loading]);
+  
   // Check AI status on mount
   useEffect(() => {
     const checkAiStatus = async () => {
       try {
-        const res = await api.get('/health')
+        const res = await api.get('/health');
         setAiStatus({
           online: res.data.ai_available || false,
-          provider: res.data.ai_provider || 'unknown',
-          checking: false,
-          fallback_reason: res.data.ai_available ? null : 'AI not configured'
-        })
+          provider: (res.data.ai_model || res.data.ai_provider || 'unknown').toUpperCase(),
+          checking: false
+        });
       } catch (err) {
-        setAiStatus({ online: false, provider: 'error', checking: false, fallback_reason: 'Connection error' })
+        setAiStatus({ online: false, provider: 'ERROR', checking: false });
       }
-    }
-    checkAiStatus()
-  }, [])
-
-  const sendMessage = async (text) => {
-    if (!text.trim()) return
-    setMessages(prev => [...prev, { id: Date.now(), role: 'user', text }])
-    setInput('')
-    setLoading(true)
+    };
+    checkAiStatus();
+  }, []);
+  
+  const handleSubmit = async ({ message, depth, attachments }) => {
+    if (!message.trim()) return;
+    
+    const userMessage = {
+      id: Date.now(),
+      role: 'user',
+      text: message,
+      depth,
+      timestamp: new Date().toISOString()
+    };
+    
+    setMessages(prev => [...prev, userMessage]);
+    setLoading(true);
+    
     try {
-      const res = await api.post('/chat', { message: text })
-      setMessages(prev => [...prev, { id: Date.now() + 1, role: 'ai', text: res.data.response }])
+      // Build conversation history (last 8 turns for context)
+      const recentHistory = messages.slice(-8).map(m => ({
+        role: m.role,
+        text: m.text
+      }));
       
-      // Update AI status from response metadata
-      if (res.data.ai_powered !== undefined) {
+      // Package attachments
+      const parsedAttachments = attachments.map(att => ({
+        name: att.name,
+        text: att.text
+      }));
+      
+      // Call upgraded chat endpoint with depth, history, attachments
+      const res = await sendChatMessage(message, depth, recentHistory, parsedAttachments);
+      
+      const assistantMessage = {
+        id: Date.now() + 1,
+        role: 'assistant',
+        text: res.response,
+        depth,
+        timestamp: new Date().toISOString()
+      };
+      
+      setMessages(prev => [...prev, assistantMessage]);
+      
+      // Update AI status from response
+      if (res.ai_powered !== undefined) {
         setAiStatus(prev => ({
           ...prev,
-          online: res.data.ai_powered,
-          provider: res.data.provider || res.data.model || prev.provider,
-          fallback_reason: res.data.fallback_reason || null
-        }))
+          online: res.ai_powered,
+          provider: (res.model || res.provider || prev.provider).toUpperCase()
+        }));
       }
     } catch (err) {
-      setMessages(prev => [...prev, { id: Date.now() + 1, role: 'ai', text: "Connection error." }])
-      setAiStatus(prev => ({ ...prev, online: false, fallback_reason: "Connection error" }))
+      const errorMessage = {
+        id: Date.now() + 1,
+        role: 'assistant',
+        text: `CONNECTION ERROR: Unable to reach backend. ${err.message || 'Unknown error.'}`,
+        depth: 'clever',
+        timestamp: new Date().toISOString()
+      };
+      
+      setMessages(prev => [...prev, errorMessage]);
+      setAiStatus(prev => ({ ...prev, online: false }));
     } finally {
-      setLoading(false)
+      setLoading(false);
     }
-  }
-
+  };
+  
+  const clearSession = () => {
+    setMessages([
+      { 
+        id: 1, 
+        role: 'assistant', 
+        text: 'Session cleared. ANVIKSHAKA-X omniscient intelligence core online. Standing by for transmission, Commander.',
+        depth: 'clever',
+        timestamp: new Date().toISOString()
+      }
+    ]);
+  };
+  
   return (
-    <motion.div
-      initial="hidden"
-      animate="visible"
-      variants={containerVariants}
-      className="space-y-8"
-    >
-      {/* Premium Page Header */}
-      <motion.div variants={itemVariants}>
-        <GlassCard className="border-purple-400/20 hover:border-purple-400/30" hover={false}>
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-4">
-              <div className="relative flex items-center justify-center w-12 h-12 bg-gradient-to-br from-purple-400/20 to-violet-400/20 rounded-xl border border-purple-400/30 shadow-lg shadow-purple-500/10">
-                <Cpu className="w-6 h-6 text-purple-400" />
-                <div className="absolute inset-0 rounded-xl bg-gradient-to-br from-purple-400/5 to-transparent pointer-events-none" />
-              </div>
-              <div>
-                <h2 className="text-xl font-bold text-slate-50 tracking-tight mb-1">AI Command Assistant</h2>
-                <p className="text-sm text-slate-400">Natural language mission intelligence interface</p>
+    <div className="flex-1 flex flex-col relative overflow-hidden" style={{ backgroundColor: '#070B0A' }}>
+      {/* Dark Canvas Dot-Grid Backdrop */}
+      <TacticalDotGrid />
+      
+      <div className="relative z-10 flex-1 flex flex-col max-w-4xl mx-auto w-full px-4 py-4 gap-4">
+        {/* Top Compact Hero Header */}
+        <Card style={{ backgroundColor: '#0E1513', borderColor: '#223830' }}>
+          <CardHeader>
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <div className="flex-1 min-w-0">
+                {/* Pill Badge: Pulsing LED + Status + Active Model Pill */}
+                <div className="flex items-center gap-2 mb-2 flex-wrap">
+                  <div className="flex items-center gap-1.5 px-2 py-1 rounded-full border" style={{
+                    backgroundColor: '#1B3B31',
+                    borderColor: aiStatus.checking ? '#7C968E' : aiStatus.online ? '#82CB15' : '#A7C4BC'
+                  }}>
+                    <div
+                      className="w-1.5 h-1.5 rounded-full"
+                      style={{
+                        backgroundColor: aiStatus.checking ? '#7C968E' : aiStatus.online ? '#82CB15' : '#A7C4BC',
+                        animation: aiStatus.online ? 'pulse 2s infinite' : 'none'
+                      }}
+                    />
+                    <span className="text-[10px] font-mono font-bold tracking-wider" style={{ color: '#E6F1EE' }}>
+                      {aiStatus.checking 
+                        ? 'LINKING...' 
+                        : aiStatus.online 
+                          ? 'AI TERMINAL · ONLINE'
+                          : 'AI TERMINAL · OFFLINE'}
+                    </span>
+                  </div>
+                  
+                  {!aiStatus.checking && aiStatus.online && (
+                    <div className="px-2 py-1 rounded text-[10px] font-mono font-bold tracking-wider border" style={{
+                      backgroundColor: '#0E1513',
+                      borderColor: '#223830',
+                      color: '#82CB15'
+                    }}>
+                      {aiStatus.provider}
+                    </div>
+                  )}
+                </div>
+                
+                {/* Headline */}
+                <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-wider mb-2" style={{ color: '#F4F4F5' }}>
+                  ANVIKSHAKA-AI
+                </h1>
+                
+                {/* Live TextType Datalink Ticker */}
+                <div className="text-xs font-mono overflow-hidden" style={{ color: '#38FF14' }}>
+                  <TextType
+                    typingSpeed={42}
+                    pauseDuration={3000}
+                    loop={true}
+                    cursorStyle="block"
+                    cursorColor="#82CB15"
+                    mistakes={0}
+                  >
+                    ALL-DOMAIN NAVAL INTELLIGENCE · LIVE NEON + PGVECTOR + RF ML SYNCED§7-NODE LANGGRAPH CORE · HYBRID SOP RAG · REAL-TIME FLEET TELEMETRY
+                  </TextType>
+                </div>
               </div>
             </div>
-            <div className={`flex items-center gap-2 px-3 py-2 rounded-lg shadow-lg ${
-              aiStatus.checking 
-                ? 'bg-slate-400/10 border border-slate-400/30 shadow-slate-500/10' 
-                : aiStatus.online 
-                  ? 'bg-green-400/10 border border-green-400/30 shadow-green-500/10' 
-                  : 'bg-amber-400/10 border border-amber-400/30 shadow-amber-500/10'
-            }`}>
-              <div className={`w-2 h-2 rounded-full ${
-                aiStatus.checking 
-                  ? 'bg-slate-400 animate-pulse' 
-                  : aiStatus.online 
-                    ? 'bg-green-400 animate-pulse' 
-                    : 'bg-amber-400'
-              }`} />
-              <span className={`text-xs font-mono font-bold tracking-wider ${
-                aiStatus.checking 
-                  ? 'text-slate-400' 
-                  : aiStatus.online 
-                    ? 'text-green-400' 
-                    : 'text-amber-400'
-              }`}>
-                {aiStatus.checking ? 'CHECKING' : aiStatus.online ? 'AI ONLINE' : 'LIMITED MODE'}
-              </span>
+          </CardHeader>
+        </Card>
+        
+        {/* Conversation Stream (Scrollable) */}
+        <div
+          className="flex-1 overflow-y-auto rounded-lg border p-4 space-y-3 min-h-0"
+          style={{
+            backgroundColor: '#040C07',
+            borderColor: 'rgba(130, 203, 21, 0.25)'
+          }}
+        >
+          {/* Clear Session Button (shown when messages > 1) */}
+          {messages.length > 1 && (
+            <div className="flex justify-end mb-2">
+              <button
+                onClick={clearSession}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-mono font-bold transition-colors"
+                style={{
+                  backgroundColor: '#1B3B31',
+                  color: '#A7C4BC',
+                  border: '1px solid #223830'
+                }}
+                onMouseEnter={(e) => {
+                  e.currentTarget.style.borderColor = '#82CB15';
+                  e.currentTarget.style.color = '#E6F1EE';
+                }}
+                onMouseLeave={(e) => {
+                  e.currentTarget.style.borderColor = '#223830';
+                  e.currentTarget.style.color = '#A7C4BC';
+                }}
+              >
+                <Trash2 className="w-3 h-3" strokeWidth={1.75} />
+                CLEAR SESSION
+              </button>
             </div>
-          </div>
-        </GlassCard>
-      </motion.div>
-
-      {/* Chat Interface */}
-      <motion.div 
-        variants={itemVariants}
-        className="grid grid-cols-1 lg:grid-cols-3 gap-6 h-[calc(100vh-16rem)]"
-      >
-        <div className="lg:col-span-2 flex flex-col h-full">
-          <GlassCard className="flex-1 flex flex-col overflow-hidden p-0 border-purple-400/20">
-            {/* Chat Header */}
-            <div className="px-6 py-4 border-b border-slate-700/50 flex items-center gap-3 bg-slate-900/40">
-              <div className="flex items-center justify-center w-10 h-10 bg-purple-400/10 rounded-xl border border-purple-400/30">
-                <RadarScan size={24} />
+          )}
+          
+          {messages.map((msg) => (
+            <motion.div
+              key={msg.id}
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ type: 'spring', stiffness: 300, damping: 30 }}
+              className={`flex flex-col ${
+                msg.role === 'user' ? 'items-end' : 'items-start'
+              }`}
+            >
+              {/* Transmission Header */}
+              <div className="flex items-center gap-2 mb-1">
+                {msg.role === 'user' ? (
+                  <User className="w-3 h-3" style={{ color: '#2DD4BF' }} strokeWidth={1.75} />
+                ) : (
+                  <Cpu className="w-3 h-3" style={{ color: '#34D399' }} strokeWidth={1.75} />
+                )}
+                <span className="text-xs font-mono uppercase tracking-wider" style={{ color: '#A7C4BC' }}>
+                  {msg.role === 'user' 
+                    ? 'COMMANDER'
+                    : `ANVIKSHAKA-X // ${(msg.depth || 'clever').toUpperCase()}`}
+                </span>
+                <span className="text-xs font-mono" style={{ color: '#7C968E' }}>
+                  {new Date(msg.timestamp).toLocaleTimeString()}
+                </span>
               </div>
-              <div className="flex-1">
-                <h3 className="text-base font-bold text-slate-100">ANVIKSHA</h3>
-                <p className="text-xs text-slate-500 font-mono">
-                  {aiStatus.online ? `AI Strategic Advisor • ${aiStatus.provider}` : 'AI Strategic Advisor • Rule-based Mode'}
-                </p>
+              
+              {/* Message Block */}
+              <div
+                className={`w-full sm:max-w-[85%] px-4 py-3 rounded border`}
+                style={{
+                  backgroundColor: msg.role === 'user' ? '#1B3B31' : '#0E1513',
+                  borderColor: msg.role === 'user' ? '#2DD4BF' : '#223830'
+                }}
+              >
+                {msg.role === 'user' ? (
+                  <p className="text-sm leading-relaxed whitespace-pre-wrap" style={{ color: '#E6F1EE' }}>
+                    {msg.text}
+                  </p>
+                ) : (
+                  <div className="text-sm leading-relaxed prose prose-invert prose-sm max-w-none" style={{ color: '#E6F1EE' }}>
+                    <ReactMarkdown
+                      remarkPlugins={[remarkGfm]}
+                      components={{
+                        p: ({node, ...props}) => <p className="mb-2 last:mb-0" {...props} />,
+                        ul: ({node, ...props}) => <ul className="list-none mb-2 space-y-1" {...props} />,
+                        ol: ({node, ...props}) => <ol className="list-decimal list-inside mb-2 space-y-1" {...props} />,
+                        li: ({node, ...props}) => (
+                          <li className="flex items-start gap-2" {...props}>
+                            <span style={{ color: '#82CB15' }}>·</span>
+                            <span className="flex-1" {...props} />
+                          </li>
+                        ),
+                        strong: ({node, ...props}) => <strong className="font-bold" style={{ color: '#82CB15' }} {...props} />,
+                        em: ({node, ...props}) => <em className="italic" {...props} />,
+                        code: ({node, inline, ...props}) => 
+                          inline 
+                            ? <code className="px-1 py-0.5 rounded font-mono text-xs" style={{ backgroundColor: '#1B3B31', color: '#38FF14' }} {...props} />
+                            : <code className="block p-2 rounded font-mono text-xs overflow-x-auto" style={{ backgroundColor: '#1B3B31', color: '#38FF14' }} {...props} />,
+                        h1: ({node, ...props}) => <h1 className="text-lg font-bold mb-2" style={{ color: '#82CB15' }} {...props} />,
+                        h2: ({node, ...props}) => <h2 className="text-base font-bold mb-2" style={{ color: '#82CB15' }} {...props} />,
+                        h3: ({node, ...props}) => <h3 className="text-sm font-bold mb-1" style={{ color: '#82CB15' }} {...props} />
+                      }}
+                    >
+                      {msg.text}
+                    </ReactMarkdown>
+                  </div>
+                )}
               </div>
-              <div className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg ${
-                aiStatus.online 
-                  ? 'bg-green-400/10 border border-green-400/30' 
-                  : 'bg-amber-400/10 border border-amber-400/30'
-              }`}>
-                <div className={`w-1.5 h-1.5 rounded-full ${aiStatus.online ? 'bg-green-400' : 'bg-amber-400'}`} />
-                <span className={`text-xs font-mono font-semibold ${aiStatus.online ? 'text-green-400' : 'text-amber-400'}`}>
-                  {aiStatus.online ? 'Active' : 'Limited'}
+            </motion.div>
+          ))}
+          
+          {/* Loading Indicator */}
+          {loading && (
+            <div className="flex items-start">
+              <div className="flex items-center gap-2 mb-1">
+                <RefreshCw className="w-3 h-3 animate-spin" style={{ color: '#34D399' }} strokeWidth={1.75} />
+                <span className="text-xs font-mono uppercase tracking-wider" style={{ color: '#A7C4BC' }}>
+                  ANVIKSHAKA-X // PROCESSING
                 </span>
               </div>
             </div>
-            
-            {/* Messages Area */}
-            <div className="flex-1 overflow-y-auto p-5 space-y-4 custom-scrollbar bg-gradient-to-b from-slate-900/20 to-transparent">
-              {messages.map((msg) => (
-                <motion.div
-                  key={msg.id}
-                  variants={messageVariants}
-                  initial="hidden"
-                  animate="visible"
-                  className={`flex gap-3 ${msg.role === 'user' ? 'flex-row-reverse' : 'flex-row'}`}
-                >
-                  {/* Avatar */}
-                  <div className={`flex-shrink-0 w-10 h-10 rounded-xl flex items-center justify-center border shadow-lg ${
-                    msg.role === 'user' 
-                      ? 'bg-gradient-to-br from-sky-400/20 to-sky-600/10 border-sky-400/30 shadow-sky-500/20' 
-                      : 'bg-gradient-to-br from-purple-400/20 to-purple-600/10 border-purple-400/30 shadow-purple-500/20'
-                  }`}>
-                    {msg.role === 'user' ? (
-                      <User className="w-5 h-5 text-sky-400" />
-                    ) : (
-                      <RadarScan size={22} />
-                    )}
-                  </div>
-                  
-                  {/* Message Bubble */}
-                  <div className={`max-w-[80%] px-5 py-3 rounded-2xl shadow-lg transition-all duration-200 ${
-                    msg.role === 'user' 
-                      ? 'bg-gradient-to-br from-sky-400/15 to-sky-600/10 text-slate-100 border border-sky-400/30 hover:border-sky-400/50' 
-                      : 'bg-slate-800/80 text-slate-200 border border-slate-700/50 hover:border-purple-400/30'
-                  }`}>
-                    {msg.role === 'ai' ? (
-                      <TypewriterText text={msg.text} speed={20} />
-                    ) : (
-                      <p className="text-sm leading-relaxed">{msg.text}</p>
-                    )}
-                  </div>
-                </motion.div>
-              ))}
-              
-              {/* Loading Indicator */}
-              {loading && (
-                <motion.div
-                  variants={messageVariants}
-                  initial="hidden"
-                  animate="visible"
-                  className="flex gap-3"
-                >
-                  <div className="w-10 h-10 rounded-xl flex items-center justify-center bg-gradient-to-br from-purple-400/20 to-purple-600/10 border border-purple-400/30 shadow-lg shadow-purple-500/20">
-                    <RadarScan size={22} />
-                  </div>
-                  <div className="px-5 py-3 bg-slate-800/80 border border-slate-700/50 rounded-2xl">
-                    <div className="flex items-center gap-2 text-slate-400">
-                      <Zap className="w-4 h-4 text-purple-400 animate-pulse" />
-                      <span className="text-sm font-medium">ANVIKSHA is processing...</span>
-                      <div className="flex gap-1">
-                        <div className="w-1.5 h-1.5 bg-purple-400 rounded-full animate-bounce" style={{ animationDelay: '0ms' }} />
-                        <div className="w-1.5 h-1.5 bg-purple-400 rounded-full animate-bounce" style={{ animationDelay: '150ms' }} />
-                        <div className="w-1.5 h-1.5 bg-purple-400 rounded-full animate-bounce" style={{ animationDelay: '300ms' }} />
-                      </div>
-                    </div>
-                  </div>
-                </motion.div>
-              )}
-              
-              <div ref={messagesEndRef} />
-            </div>
-            
-            {/* Input Area */}
-            <div className="p-5 border-t border-slate-700/50 flex gap-3 bg-slate-900/60">
-              <input
-                type="text"
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && !loading && sendMessage(input)}
-                placeholder="Ask ANVIKSHA anything..."
-                disabled={loading}
-                className="flex-1 bg-slate-900/80 border border-slate-700/50 rounded-xl px-4 py-3 text-sm text-slate-200 
-                           placeholder:text-slate-500 focus:outline-none focus:border-purple-400/60 focus:ring-2 focus:ring-purple-400/20
-                           hover:border-slate-600/50 transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
-              />
-              <button 
-                onClick={() => sendMessage(input)} 
-                disabled={loading || !input.trim()}
-                className="group flex items-center justify-center w-12 h-12 rounded-xl bg-gradient-to-r from-purple-500 to-purple-400 
-                           text-white shadow-lg shadow-purple-500/30 hover:shadow-purple-500/50 transition-all duration-300 
-                           transform hover:scale-105 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100
-                           focus:outline-none focus:ring-2 focus:ring-purple-400/50 focus-visible:ring-2"
-              >
-                <Send className="w-5 h-5 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform duration-200" />
-              </button>
-            </div>
-          </GlassCard>
+          )}
+          
+          <div ref={messagesEndRef} />
         </div>
         
-        {/* Quick Actions Sidebar */}
-        <GlassCard className="p-6 hidden lg:flex flex-col border-slate-700/50">
-          <div className="flex items-center gap-3 mb-5 pb-4 border-b border-slate-700/50">
-            <div className="flex items-center justify-center w-8 h-8 bg-purple-400/10 rounded-lg border border-purple-400/30">
-              <MessageSquare className="w-4 h-4 text-purple-400" />
-            </div>
-            <h3 className="text-sm font-bold text-slate-100 uppercase tracking-wider">Quick Actions</h3>
-          </div>
-          <div className="flex flex-col gap-3">
-            {["Explain risk score", "Which assets need maintenance?", "Summarize latest mission"].map(chip => (
-              <button 
-                key={chip} 
-                onClick={() => sendMessage(chip)} 
-                disabled={loading}
-                className="group text-left px-4 py-3 bg-slate-800/60 hover:bg-slate-800/80 rounded-xl border border-slate-700/50 
-                           hover:border-purple-400/40 text-slate-400 hover:text-purple-400 transition-all duration-200
-                           disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-purple-400/30"
-              >
-                <p className="text-sm font-medium leading-relaxed">{chip}</p>
-              </button>
-            ))}
-          </div>
-        </GlassCard>
-      </motion.div>
-    </motion.div>
-  )
+        {/* Bottom Hardware Console: TacticalCommsDeck */}
+        <TacticalCommsDeck
+          onSubmit={handleSubmit}
+          disabled={loading}
+          externalDraft={location.state?.prefill || ''}
+        />
+      </div>
+      
+      <style>{`
+        @keyframes pulse {
+          0%, 100% { opacity: 1; }
+          50% { opacity: 0.5; }
+        }
+      `}</style>
+    </div>
+  );
 }

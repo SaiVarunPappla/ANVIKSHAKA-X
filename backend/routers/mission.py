@@ -306,7 +306,7 @@ async def create_mission(payload: MissionCreate, generate_narratives: bool = Fal
 
 # ====================================================================
 
-# GET /api/missions — list all missions
+# GET /api/missions — list all missions with risk scores
 
 # ====================================================================
 
@@ -314,7 +314,45 @@ async def create_mission(payload: MissionCreate, generate_narratives: bool = Fal
 
 async def list_missions(db: Session = Depends(get_db)):
 
+   """List all missions with their latest risk assessment data."""
+
    missions = db.query(Mission).order_by(Mission.created_at.desc()).all()
+
+   
+
+   # Attach risk assessment data to each mission
+
+   for mission in missions:
+
+       risk = db.query(RiskAssessment).filter(
+
+           RiskAssessment.mission_id == mission.id
+
+       ).order_by(RiskAssessment.created_at.desc()).first()
+
+       
+
+       if risk:
+
+           # Dynamically attach risk data to mission object
+
+           mission.risk_score = risk.risk_score
+
+           mission.risk_category = risk.risk_category
+
+           mission.success_probability = risk.success_probability
+
+       else:
+
+           # No risk assessment found
+
+           mission.risk_score = None
+
+           mission.risk_category = None
+
+           mission.success_probability = None
+
+   
 
    return missions
 

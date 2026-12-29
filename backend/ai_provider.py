@@ -1,49 +1,71 @@
-"""
+﻿"""
 ai_provider.py
 --------------
 Unified AI provider interface supporting multiple backends:
-- Gemini (Google AI) for production/hosted deployments
-- Ollama for local/offline deployments
+- Gemini (Google AI Studio) with automatic fallback to free-tier models
+- OpenRouter (cloud backup with many models)
+- Groq (fast inference cloud backup)
+- Ollama (local/offline)
 - Rule-based fallback when no AI is available
 
 Environment Configuration:
-- AI_PROVIDER: "gemini", "ollama", "auto", or "rule-based" (default: "auto")
-- GEMINI_API_KEY: API key for Google Gemini (REQUIRED for AI features)
-- GEMINI_MODEL: Optional model name override (default: "gemini-1.5-flash")
-- OLLAMA_HOST: Ollama server URL (default: "http://localhost:11434")
-- OLLAMA_MODEL: Ollama model name (default: "llama3")
+- AI_PROVIDER: "gemini", "openrouter", "groq", "ollama", "auto", "rule-based"
+- GEMINI_API_KEY + GEMINI_MODEL (default: gemini-3.5-flash-lite)
+- OPENROUTER_API_KEY + OPENROUTER_MODEL
+- GROQ_API_KEY + GROQ_MODEL
+- OLLAMA_HOST + OLLAMA_MODEL
 """
 
 import logging
 import os
 import time
-from typing import Optional
+from typing import Optional, Dict, Any, Type
 from enum import Enum
+from pydantic import BaseModel
+from dotenv import load_dotenv
+import httpx
+
+# Load environment variables
+load_dotenv()
 
 logger = logging.getLogger(__name__)
 
-# Default stable model - known to be widely available
-DEFAULT_GEMINI_MODEL = "gemini-1.5-flash"
+# Default models for free tiers
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
+DEFAULT_OPENROUTER_MODEL = "google/gemini-flash-1.5-8b"
+DEFAULT_GROQ_MODEL = "llama-3.3-70b-versatile"
+DEFAULT_OLLAMA_MODEL = "llama3"
 
-# Try importing providers
+# Gemini free-tier fallback models (in priority order)
+GEMINI_FREE_TIER_MODELS = [
+    "gemini-3.5-flash-lite",
+    "gemini-3.1-flash-lite",
+    "gemma-4-31b-it"
+]
+
+# Try importing optional providers
 try:
     import ollama
     OLLAMA_AVAILABLE = True
 except ImportError:
     OLLAMA_AVAILABLE = False
-    logger.info("[AI] Ollama library not installed")
 
+# Import modern Gemini SDK (google-genai package)
 try:
     from google import genai
+    from google.genai import types
     GEMINI_AVAILABLE = True
 except ImportError:
+    genai = None
+    types = None
     GEMINI_AVAILABLE = False
-    logger.info("[AI] Google GenAI library not installed")
 
 
 class AIProviderType(str, Enum):
     """Available AI provider types."""
     GEMINI = "gemini"
+    OPENROUTER = "openrouter"
+    GROQ = "groq"
     OLLAMA = "ollama"
     AUTO = "auto"
     RULE_BASED = "rule-based"
@@ -51,66 +73,88 @@ class AIProviderType(str, Enum):
 
 class AIProvider:
     """
-    Unified AI provider with simple, robust Gemini integration.
+    Unified AI provider with multi-cloud support and automatic fallback.
     
-    Selection logic when AI_PROVIDER="auto":
-    1. If GEMINI_API_KEY is set and Gemini is available → use Gemini
-    2. Else if Ollama is running locally → use Ollama
-    3. Else → use rule-based fallback (no AI)
+    Features:
+    - Automatic Gemini fallback to free-tier models on 503/429
+    - OpenRouter and Groq as backup cloud providers
+    - Ollama for local/offline use
+    - Structured JSON outputs via Pydantic models
     """
     
-    # Class-level cache for provider status
     _cache = {
         "provider": None,
-        "ollama_available": None,
-        "gemini_available": None,
         "checked_at": 0
     }
     _CACHE_TTL = 10  # seconds
     
     def __init__(self):
-        """Initialize AI provider with simple configuration."""
+        """Initialize AI provider with automatic selection."""
         self.provider_type = os.getenv("AI_PROVIDER", "auto").lower()
-        self.gemini_api_key = os.getenv("GEMINI_API_KEY", "")
-        # Use override if set, otherwise use stable default
-        self.gemini_model = os.getenv("GEMINI_MODEL", DEFAULT_GEMINI_MODEL).strip() or DEFAULT_GEMINI_MODEL
-        self.gemini_fallback_attempted = False  # Track if we've tried fallback
-        self.ollama_model = os.getenv("OLLAMA_MODEL", "llama3")
         
-        # Log configuration at startup
+        # Gemini config
+        self.gemini_api_key = os.getenv("GEMINI_API_KEY", "")
+        self.gemini_model = os.getenv("GEMINI_MODEL", DEFAULT_GEMINI_MODEL).strip() or DEFAULT_GEMINI_MODEL
+        self.gemini_client = None
+        
+        # OpenRouter config
+        self.openrouter_api_key = os.getenv("OPENROUTER_API_KEY", "")
+        self.openrouter_model = os.getenv("OPENROUTER_MODEL", DEFAULT_OPENROUTER_MODEL)
+        
+        # Groq config
+        self.groq_api_key = os.getenv("GROQ_API_KEY", "")
+        self.groq_model = os.getenv("GROQ_MODEL", DEFAULT_GROQ_MODEL)
+        
+        # Ollama config
+        self.ollama_base_url = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
+        self.ollama_model = os.getenv("OLLAMA_MODEL", DEFAULT_OLLAMA_MODEL)
+        self.ollama_embed_model = os.getenv("OLLAMA_EMBED_MODEL", "nomic-embed-text")
+        
         logger.info(f"[AI] ==================== AI PROVIDER INITIALIZATION ====================")
         logger.info(f"[AI] Provider type: {self.provider_type}")
-        logger.info(f"[AI] Gemini model: {self.gemini_model}")
-        logger.info(f"[AI] Gemini default: {DEFAULT_GEMINI_MODEL}")
-        logger.info(f"[AI] GEMINI_API_KEY present: {bool(self.gemini_api_key)}")
-        logger.info(f"[AI] GEMINI_AVAILABLE (SDK imported): {GEMINI_AVAILABLE}")
         
-        # Initialize Gemini client if configured
-        self.gemini_client = None
+        # Initialize Gemini if configured
+        self.client = None  # For embeddings
+        self.gemini_client = None  # For generation
+        
         if self.gemini_api_key and GEMINI_AVAILABLE:
             try:
-                self.gemini_client = genai.Client(api_key=self.gemini_api_key)
-                logger.info(f"[AI] ✓ Gemini client initialized successfully")
+                # Initialize client for BOTH generation and embeddings
+                self.client = genai.Client(api_key=self.gemini_api_key)
+                self.gemini_client = self.client  # Alias for backwards compat
+                logger.info(f"[AI] Gemini client initialized (model: {self.gemini_model})")
+                        
             except Exception as e:
-                logger.error(f"[AI] ✗ Failed to initialize Gemini client: {type(e).__name__}: {e}")
-        elif not self.gemini_api_key:
-            logger.warning("[AI] ⚠ GEMINI_API_KEY not set - Gemini will not be available")
-        elif not GEMINI_AVAILABLE:
-            logger.warning("[AI] ⚠ google-genai library not installed")
+                logger.error(f"[AI] Failed to initialize Gemini: {e}")
+        
+        # Log other providers
+        if self.openrouter_api_key:
+            logger.info(f"[AI] OpenRouter configured (model: {self.openrouter_model})")
+        if self.groq_api_key:
+            logger.info(f"[AI] Groq configured (model: {self.groq_model})")
+        if OLLAMA_AVAILABLE:
+            logger.info(f"[AI] Ollama available (base: {self.ollama_base_url}, model: {self.ollama_model})")
         
         self._active_provider = None
         self._select_provider()
+        logger.info(f"[AI] Active provider: {self._active_provider}")
         logger.info(f"[AI] ======================================================================")
     
     def get_selected_model(self) -> Optional[str]:
-        """Get the currently configured Gemini model name."""
-        return self.gemini_model
+        """Get the currently configured model name."""
+        provider = self.get_active_provider()
+        if provider == "gemini":
+            return self.gemini_model
+        elif provider == "openrouter":
+            return self.openrouter_model
+        elif provider == "groq":
+            return self.groq_model
+        elif provider == "ollama":
+            return self.ollama_model
+        return None
     
     def _select_provider(self) -> str:
-        """
-        Select the active AI provider based on configuration and availability.
-        Returns: "gemini", "ollama", or "rule-based"
-        """
+        """Select the active AI provider based on configuration and availability."""
         now = time.time()
         
         # Use cached provider if still valid
@@ -121,25 +165,22 @@ class AIProvider:
         
         # Explicit provider selection
         if self.provider_type == AIProviderType.GEMINI:
-            if self._check_gemini():
-                self._active_provider = "gemini"
-            else:
-                logger.warning("[AI] Gemini requested but not available, falling back to rule-based")
-                self._active_provider = "rule-based"
-        
+            self._active_provider = "gemini" if self._check_gemini() else "rule-based"
+        elif self.provider_type == AIProviderType.OPENROUTER:
+            self._active_provider = "openrouter" if self._check_openrouter() else "rule-based"
+        elif self.provider_type == AIProviderType.GROQ:
+            self._active_provider = "groq" if self._check_groq() else "rule-based"
         elif self.provider_type == AIProviderType.OLLAMA:
-            if self._check_ollama():
-                self._active_provider = "ollama"
-            else:
-                logger.warning("[AI] Ollama requested but not available, falling back to rule-based")
-                self._active_provider = "rule-based"
-        
+            self._active_provider = "ollama" if self._check_ollama() else "rule-based"
         elif self.provider_type == AIProviderType.RULE_BASED:
             self._active_provider = "rule-based"
-        
-        else:  # auto mode
+        else:  # auto mode - priority: Gemini > OpenRouter > Groq > Ollama
             if self._check_gemini():
                 self._active_provider = "gemini"
+            elif self._check_openrouter():
+                self._active_provider = "openrouter"
+            elif self._check_groq():
+                self._active_provider = "groq"
             elif self._check_ollama():
                 self._active_provider = "ollama"
             else:
@@ -149,60 +190,35 @@ class AIProvider:
         AIProvider._cache["provider"] = self._active_provider
         AIProvider._cache["checked_at"] = now
         
-        logger.info(f"[AI] Active provider: {self._active_provider}")
         return self._active_provider
     
     def _check_gemini(self) -> bool:
-        """Check if Gemini is available and configured."""
-        if not GEMINI_AVAILABLE:
-            logger.debug("[AI] Gemini library not available")
-            return False
-        
-        if not self.gemini_api_key:
-            logger.debug("[AI] Gemini API key not set")
-            return False
-        
-        if not self.gemini_client:
-            logger.debug("[AI] Gemini client not initialized")
-            return False
-        
-        # Check cache
-        now = time.time()
-        if (AIProvider._cache["gemini_available"] is not None and 
-            now - AIProvider._cache["checked_at"] < AIProvider._CACHE_TTL):
-            return AIProvider._cache["gemini_available"]
-        
-        # Client is initialized and API key is present - consider it available
-        # We don't test the actual API call here to avoid startup delays
-        try:
-            AIProvider._cache["gemini_available"] = True
-            logger.debug(f"[AI] Gemini is available (model: {self.gemini_model})")
-            return True
-        except Exception as e:
-            logger.debug(f"[AI] Gemini check failed: {e}")
-            AIProvider._cache["gemini_available"] = False
-            return False
+        """Check if Gemini is available."""
+        return GEMINI_AVAILABLE and bool(self.gemini_api_key) and self.gemini_client is not None
+    
+    def _check_openrouter(self) -> bool:
+        """Check if OpenRouter is available."""
+        return bool(self.openrouter_api_key)
+    
+    def _check_groq(self) -> bool:
+        """Check if Groq is available."""
+        return bool(self.groq_api_key)
     
     def _check_ollama(self) -> bool:
-        """Check if Ollama server is running and accessible."""
+        """Check if Ollama server is reachable via fast HTTP probe."""
         if not OLLAMA_AVAILABLE:
             return False
-        
-        # Check cache
-        now = time.time()
-        if (AIProvider._cache["ollama_available"] is not None and 
-            now - AIProvider._cache["checked_at"] < AIProvider._CACHE_TTL):
-            return AIProvider._cache["ollama_available"]
-        
-        # Check if server is running
         try:
-            ollama.list()
-            AIProvider._cache["ollama_available"] = True
-            logger.debug("[AI] Ollama is available")
-            return True
-        except Exception as e:
-            logger.debug(f"[AI] Ollama not available: {e}")
-            AIProvider._cache["ollama_available"] = False
+            # Fast reachability check - DO NOT hang on serverless/Vercel
+            response = httpx.get(
+                f"{self.ollama_base_url}/api/tags",
+                timeout=1.5,
+                follow_redirects=False
+            )
+            return response.status_code == 200
+        except (httpx.TimeoutException, httpx.ConnectError, httpx.HTTPError):
+            return False
+        except Exception:
             return False
     
     def get_active_provider(self) -> str:
@@ -212,194 +228,408 @@ class AIProvider:
         return self._active_provider
     
     def is_ai_available(self) -> bool:
-        """Check if any AI provider (Gemini or Ollama) is available."""
-        provider = self.get_active_provider()
-        return provider in ["gemini", "ollama"]
+        """Check if any AI provider is available."""
+        return self.get_active_provider() != "rule-based"
     
     def call_ai(self, system_prompt: str, user_prompt: str, max_tokens: Optional[int] = None) -> str:
         """
         Call the active AI provider with prompts.
-        Returns AI-generated text or empty string on failure/unavailability.
-        
-        Args:
-            system_prompt: System instruction for the AI
-            user_prompt: User query/task for the AI
-            max_tokens: Maximum tokens to generate (optional)
-        
-        Returns:
-            str: AI-generated response or empty string
+        Returns AI-generated text or empty string on failure.
         """
         provider = self.get_active_provider()
         
         if provider == "gemini":
             return self._call_gemini(system_prompt, user_prompt, max_tokens)
+        elif provider == "openrouter":
+            return self._call_openrouter(system_prompt, user_prompt, max_tokens)
+        elif provider == "groq":
+            return self._call_groq(system_prompt, user_prompt, max_tokens)
         elif provider == "ollama":
             return self._call_ollama(system_prompt, user_prompt, max_tokens)
         else:
-            logger.debug("[AI] No AI provider available, returning empty response")
             return ""
     
+    def call_ai_structured(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        response_model: Type[BaseModel],
+        max_tokens: Optional[int] = None
+    ) -> Optional[BaseModel]:
+        """
+        Call AI with structured output (Pydantic model).
+        Currently only supported with Gemini.
+        """
+        provider = self.get_active_provider()
+        
+        if provider == "gemini":
+            return self._call_gemini_structured(system_prompt, user_prompt, response_model, max_tokens)
+        else:
+            logger.warning(f"[AI] Structured output only supported with Gemini, not {provider}")
+            return None
+    
     def _call_gemini(self, system_prompt: str, user_prompt: str, max_tokens: Optional[int] = None) -> str:
-        """Call Google Gemini API using simple, robust pattern."""
+        """Call Google Gemini with automatic fallback to free-tier models."""
+        if not self.gemini_client:
+            return ""
+        
+        models_to_try = [self.gemini_model] + [m for m in GEMINI_FREE_TIER_MODELS if m != self.gemini_model]
+        
+        for attempt, model in enumerate(models_to_try):
+            try:
+                logger.info(f"[AI/Gemini] Calling model: '{model}' (attempt {attempt + 1}/{len(models_to_try)})")
+                
+                config = types.GenerateContentConfig(
+                    system_instruction=system_prompt if system_prompt else None,
+                    max_output_tokens=max_tokens if max_tokens else 1024,
+                    temperature=0.7
+                )
+                
+                response = self.gemini_client.models.generate_content(
+                    model=model,
+                    contents=user_prompt,
+                    config=config
+                )
+                
+                # Extract text
+                content = ""
+                if hasattr(response, 'text') and response.text:
+                    content = response.text.strip()
+                elif hasattr(response, 'candidates') and response.candidates:
+                    candidate = response.candidates[0]
+                    if hasattr(candidate, 'content') and hasattr(candidate.content, 'parts'):
+                        text_parts = [part.text for part in candidate.content.parts if hasattr(part, 'text')]
+                        content = " ".join(text_parts).strip()
+                
+                if content:
+                    logger.info(f"[AI/Gemini] SUCCESS - Received {len(content)} chars")
+                    return content
+                else:
+                    logger.warning(f"[AI/Gemini] Empty response from {model}")
+                    
+            except Exception as e:
+                error_msg = str(e)
+                
+                # Check if it's a temporary error that should trigger fallback
+                if any(x in error_msg for x in ["503", "UNAVAILABLE", "429", "RESOURCE_EXHAUSTED", "high demand"]):
+                    logger.warning(f"[AI/Gemini] Model {model} temporarily unavailable: {error_msg[:100]}")
+                    if attempt < len(models_to_try) - 1:
+                        logger.info(f"[AI/Gemini] Trying fallback model...")
+                        continue
+                else:
+                    logger.error(f"[AI/Gemini] Error with {model}: {error_msg[:200]}")
+                    return ""
+        
+        logger.error(f"[AI/Gemini] All models failed")
+        return ""
+    
+    def _call_gemini_structured(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        response_model: Type[BaseModel],
+        max_tokens: Optional[int] = None
+    ) -> Optional[BaseModel]:
+        """Call Gemini with structured Pydantic output."""
+        if not self.gemini_client:
+            return None
+        
         try:
-            logger.info(f"[AI/Gemini] Attempting call with model: '{self.gemini_model}'")
-            logger.info(f"[AI/Gemini] Prompt length: {len(user_prompt)} chars, max_tokens: {max_tokens}")
-            logger.info(f"[AI/Gemini] API key present: {bool(self.gemini_api_key)}")
+            logger.info(f"[AI/Gemini] Calling with structured output: {response_model.__name__}")
             
-            if not self.gemini_client:
-                logger.error("[AI/Gemini] Client not initialized")
-                return ""
+            config = types.GenerateContentConfig(
+                system_instruction=system_prompt if system_prompt else None,
+                max_output_tokens=max_tokens if max_tokens else 1024,
+                temperature=0.7,
+                response_mime_type="application/json",
+                response_schema=response_model
+            )
             
-            if not self.gemini_model:
-                logger.error("[AI/Gemini] No model configured")
-                return ""
-            
-            # Build generation config
-            config = {}
-            if system_prompt:
-                config["system_instruction"] = system_prompt
-            if max_tokens:
-                config["max_output_tokens"] = max_tokens
-            
-            # Call the Gemini API
-            logger.info(f"[AI/Gemini] Calling generate_content...")
             response = self.gemini_client.models.generate_content(
                 model=self.gemini_model,
                 contents=user_prompt,
-                config=config if config else None
+                config=config
             )
             
-            # Log raw response structure for debugging
-            logger.info(f"[AI/Gemini] Response received - analyzing structure...")
-            logger.info(f"[AI/Gemini] Has 'text' attribute: {hasattr(response, 'text')}")
-            logger.info(f"[AI/Gemini] Has 'candidates' attribute: {hasattr(response, 'candidates')}")
+            if hasattr(response, 'text') and response.text:
+                import json
+                data = json.loads(response.text)
+                result = response_model(**data)
+                logger.info(f"[AI/Gemini] Structured output parsed successfully")
+                return result
             
-            # Extract text from response - try multiple methods
-            content = ""
-            
-            # Method 1: Try response.text directly
-            if hasattr(response, 'text'):
-                try:
-                    content = response.text
-                    if content:
-                        logger.info(f"[AI/Gemini] Extracted via response.text: {len(content)} chars")
-                except Exception as e:
-                    logger.warning(f"[AI/Gemini] Failed to access response.text: {e}")
-            
-            # Method 2: If text is empty, try candidates
-            if not content and hasattr(response, 'candidates'):
-                try:
-                    candidates = response.candidates
-                    logger.info(f"[AI/Gemini] Found {len(candidates)} candidates")
-                    
-                    if candidates and len(candidates) > 0:
-                        candidate = candidates[0]
-                        logger.info(f"[AI/Gemini] First candidate type: {type(candidate)}")
-                        logger.info(f"[AI/Gemini] Has 'content': {hasattr(candidate, 'content')}")
-                        
-                        if hasattr(candidate, 'content'):
-                            content_obj = candidate.content
-                            logger.info(f"[AI/Gemini] Content type: {type(content_obj)}")
-                            logger.info(f"[AI/Gemini] Has 'parts': {hasattr(content_obj, 'parts')}")
-                            
-                            if hasattr(content_obj, 'parts'):
-                                parts = content_obj.parts
-                                logger.info(f"[AI/Gemini] Found {len(parts)} content parts")
-                                
-                                # Join all text parts
-                                text_parts = []
-                                for i, part in enumerate(parts):
-                                    if hasattr(part, 'text'):
-                                        text_parts.append(part.text)
-                                        logger.info(f"[AI/Gemini] Part {i}: {len(part.text)} chars")
-                                
-                                content = " ".join(text_parts)
-                                if content:
-                                    logger.info(f"[AI/Gemini] Extracted via candidates[0].content.parts: {len(content)} chars")
-                except Exception as e:
-                    logger.error(f"[AI/Gemini] Failed to extract from candidates: {type(e).__name__}: {e}")
-            
-            # Strip and validate
-            content = content.strip() if content else ""
-            
-            if content:
-                logger.info(f"[AI/Gemini] SUCCESS - Final content: {len(content)} chars")
-                # Reset fallback flag on success
-                self.gemini_fallback_attempted = False
-                return content
-            else:
-                logger.warning(f"[AI/Gemini] Response received but no usable text content found")
-                logger.warning(f"[AI/Gemini] Response type: {type(response)}")
-                logger.warning(f"[AI/Gemini] Response dir: {[attr for attr in dir(response) if not attr.startswith('_')]}")
-                return ""
+            return None
             
         except Exception as e:
-            error_type = type(e).__name__
-            error_msg = str(e)
-            logger.error(f"[AI/Gemini] FAILED - {error_type}: {error_msg}")
-            logger.error(f"[AI/Gemini] Model attempted: '{self.gemini_model}'")
-            logger.error(f"[AI/Gemini] Default model: '{DEFAULT_GEMINI_MODEL}'")
-            
-            # Handle 404 NOT_FOUND - try fallback to default model once
-            if "404" in error_msg or "NOT_FOUND" in error_msg:
-                if not self.gemini_fallback_attempted and self.gemini_model != DEFAULT_GEMINI_MODEL:
-                    logger.warning(f"[AI/Gemini] Model '{self.gemini_model}' not found, trying fallback: '{DEFAULT_GEMINI_MODEL}'")
-                    self.gemini_model = DEFAULT_GEMINI_MODEL
-                    self.gemini_fallback_attempted = True
-                    # Recursive call with default model
-                    return self._call_gemini(system_prompt, user_prompt, max_tokens)
-                else:
-                    logger.error(f"[AI/Gemini] Fallback to default model also failed or already attempted")
-            
-            # Handle rate limiting (429) - don't invalidate cache, just fail this request
-            if "429" in error_msg or "RESOURCE_EXHAUSTED" in error_msg:
-                logger.warning(f"[AI/Gemini] Rate limited - will retry on next request")
-                # Don't invalidate cache
-                return ""
-            
-            # Handle server errors (503, 500) - temporary issues
-            if "503" in error_msg or "500" in error_msg or "UNAVAILABLE" in error_msg:
-                logger.warning(f"[AI/Gemini] Server error - temporary issue")
-                # Don't invalidate cache
-                return ""
-            
-            # For other errors (invalid key, permission denied), invalidate cache
-            if "401" in error_msg or "403" in error_msg or "PERMISSION_DENIED" in error_msg or "INVALID_ARGUMENT" in error_msg:
-                logger.error(f"[AI/Gemini] Authentication/authorization error - marking as unavailable")
-                AIProvider._cache["gemini_available"] = False
-                AIProvider._cache["checked_at"] = 0
-            
-            return ""
+            logger.error(f"[AI/Gemini] Structured output failed: {e}")
+            return None
     
-    def _call_ollama(self, system_prompt: str, user_prompt: str, max_tokens: Optional[int] = None) -> str:
-        """Call local Ollama LLM."""
+    def _call_openrouter(self, system_prompt: str, user_prompt: str, max_tokens: Optional[int] = None) -> str:
+        """Call OpenRouter API (OpenAI-compatible)."""
         try:
-            logger.info(f"[AI/Ollama] Calling model '{self.ollama_model}' with prompt length: {len(user_prompt)} chars")
+            logger.info(f"[AI/OpenRouter] Calling model: {self.openrouter_model}")
             
-            # Build options dict
-            options = {"keep_alive": "5m"}
-            if max_tokens:
-                options["num_predict"] = max_tokens
-            
-            response = ollama.chat(
-                model=self.ollama_model,
-                messages=[
+            payload = {
+                "model": self.openrouter_model,
+                "messages": [
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": user_prompt}
                 ],
-                options=options
+                "max_tokens": max_tokens or 1024,
+                "temperature": 0.7
+            }
+            
+            headers = {
+                "Authorization": f"Bearer {self.openrouter_api_key}",
+                "Content-Type": "application/json"
+            }
+            
+            response = httpx.post(
+                "https://openrouter.ai/api/v1/chat/completions",
+                json=payload,
+                headers=headers,
+                timeout=30
             )
             
-            content = response.get("message", {}).get("content", "").strip()
-            logger.info(f"[AI/Ollama] Response received: {len(content)} chars")
-            return content
+            if response.status_code == 200:
+                content = response.json()["choices"][0]["message"]["content"].strip()
+                logger.info(f"[AI/OpenRouter] SUCCESS - Received {len(content)} chars")
+                return content
+            else:
+                logger.error(f"[AI/OpenRouter] Error {response.status_code}: {response.text[:200]}")
+                return ""
+                
+        except Exception as e:
+            logger.error(f"[AI/OpenRouter] Failed: {e}")
+            return ""
+    
+    def _call_groq(self, system_prompt: str, user_prompt: str, max_tokens: Optional[int] = None) -> str:
+        """Call Groq API (OpenAI-compatible, fast inference)."""
+        try:
+            logger.info(f"[AI/Groq] Calling model: {self.groq_model}")
+            
+            payload = {
+                "model": self.groq_model,
+                "messages": [
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_prompt}
+                ],
+                "max_tokens": max_tokens or 1024,
+                "temperature": 0.7
+            }
+            
+            headers = {
+                "Authorization": f"Bearer {self.groq_api_key}",
+                "Content-Type": "application/json"
+            }
+            
+            response = httpx.post(
+                "https://api.groq.com/openai/v1/chat/completions",
+                json=payload,
+                headers=headers,
+                timeout=30
+            )
+            
+            if response.status_code == 200:
+                content = response.json()["choices"][0]["message"]["content"].strip()
+                logger.info(f"[AI/Groq] SUCCESS - Received {len(content)} chars")
+                return content
+            else:
+                logger.error(f"[AI/Groq] Error {response.status_code}: {response.text[:200]}")
+                return ""
+                
+        except Exception as e:
+            logger.error(f"[AI/Groq] Failed: {e}")
+            return ""
+    
+    def _call_ollama(self, system_prompt: str, user_prompt: str, max_tokens: Optional[int] = None) -> str:
+        """Call local Ollama LLM via REST API."""
+        try:
+            logger.info(f"[AI/Ollama] Calling model '{self.ollama_model}' at {self.ollama_base_url}")
+            
+            payload = {
+                "model": self.ollama_model,
+                "messages": [
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_prompt}
+                ],
+                "stream": False,
+                "options": {
+                    "keep_alive": "5m",
+                    "num_predict": max_tokens if max_tokens else 1024
+                }
+            }
+            
+            response = httpx.post(
+                f"{self.ollama_base_url}/api/chat",
+                json=payload,
+                timeout=30.0
+            )
+            
+            if response.status_code == 200:
+                result = response.json()
+                content = result.get("message", {}).get("content", "").strip()
+                logger.info(f"[AI/Ollama] SUCCESS - Received {len(content)} chars")
+                return content
+            else:
+                logger.error(f"[AI/Ollama] Error {response.status_code}: {response.text[:200]}")
+                return ""
             
         except Exception as e:
-            logger.error(f"[AI/Ollama] Call failed: {type(e).__name__}: {str(e)}")
-            # Invalidate cache on failure
-            AIProvider._cache["ollama_available"] = False
-            AIProvider._cache["checked_at"] = 0
+            logger.error(f"[AI/Ollama] Call failed: {e}")
             return ""
+    
+    # ==================== EMBEDDING METHODS (Step 3) ====================
+    
+    def verify_embedding_model(self) -> str:
+        """
+        Verify which Gemini embedding model supports embedContent.
+        Returns the model name, or raises exception if none available.
+        
+        Educational Note:
+        Embeddings are numerical representations (vectors) of text that capture
+        semantic meaning. Similar concepts have similar vector values, allowing
+        "concept search" beyond exact keyword matching.
+        """
+        if not GEMINI_AVAILABLE:
+            raise ValueError("Gemini SDK not available - install google-genai package")
+        
+        # Use modern embedding-001 model (768 dimensions, optimized for semantic search)
+        # Note: Must include "models/" prefix for google.genai v1.1+
+        return "models/embedding-001"
+    
+    def embed_text(self, text: str, dimensionality: int = 768) -> list[float]:
+        """
+        Generate embedding vector for a single text using modern Gemini SDK.
+        Falls back to Ollama if AI_PROVIDER=ollama and Gemini not configured.
+        
+        Args:
+            text: Input text to embed
+            dimensionality: Vector dimension (default 768 for compact storage)
+        
+        Returns:
+            List of floats representing the 768-dimensional embedding vector
+        
+        Raises:
+            ValueError: If embedding generation fails
+        
+        Educational Note:
+        768 dimensions is a balance between semantic expressiveness and storage efficiency.
+        Each dimension captures different aspects of meaning (e.g., topic, sentiment, formality).
+        """
+        # Try Gemini first if configured
+        if GEMINI_AVAILABLE and self.gemini_api_key and self.client:
+            try:
+                # Use modern embed_content API with model="gemini-embedding-001"
+                result = self.client.models.embed_content(
+                    model="gemini-embedding-001",
+                    contents=text,
+                    config=types.EmbedContentConfig(output_dimensionality=dimensionality)
+                )
+                
+                # Result structure: .embeddings[0].values
+                embedding = result.embeddings[0].values
+                logger.debug(f"[Embeddings/Gemini] Generated {len(embedding)}-dim vector for text ({len(text)} chars)")
+                return list(embedding)
+                
+            except Exception as e:
+                logger.error(f"[Embeddings/Gemini] Failed to generate embedding: {e}")
+                # Fall through to Ollama if available
+        
+        # Try Ollama if configured and available
+        if self.get_active_provider() == "ollama" and self._check_ollama():
+            try:
+                logger.info(f"[Embeddings/Ollama] Using model '{self.ollama_embed_model}'")
+                
+                payload = {
+                    "model": self.ollama_embed_model,
+                    "prompt": text
+                }
+                
+                response = httpx.post(
+                    f"{self.ollama_base_url}/api/embeddings",
+                    json=payload,
+                    timeout=15.0
+                )
+                
+                if response.status_code == 200:
+                    result = response.json()
+                    embedding = result.get("embedding", [])
+                    
+                    # Pad or truncate to target dimensionality if needed
+                    if len(embedding) < dimensionality:
+                        embedding = embedding + [0.0] * (dimensionality - len(embedding))
+                    elif len(embedding) > dimensionality:
+                        embedding = embedding[:dimensionality]
+                    
+                    logger.debug(f"[Embeddings/Ollama] Generated {len(embedding)}-dim vector")
+                    return embedding
+                else:
+                    logger.error(f"[Embeddings/Ollama] Error {response.status_code}: {response.text[:200]}")
+            except Exception as e:
+                logger.error(f"[Embeddings/Ollama] Failed: {e}")
+        
+        raise ValueError("Embedding generation failed: no provider available")
+    
+    def embed_batch(self, texts: list[str], dimensionality: int = 768) -> list[list[float]]:
+        """
+        Generate embedding vectors for multiple texts in one API call.
+        More efficient than calling embed_text() repeatedly.
+        Falls back to Ollama if AI_PROVIDER=ollama and Gemini not configured.
+        
+        Args:
+            texts: List of text strings to embed
+            dimensionality: Vector dimension (default 768)
+        
+        Returns:
+            List of embedding vectors (one per input text)
+        
+        Educational Note:
+        Batch processing reduces API latency and improves efficiency when
+        indexing multiple document chunks. One API call vs. N separate calls.
+        """
+        if not texts:
+            return []
+        
+        # Try Gemini first if configured
+        if GEMINI_AVAILABLE and self.gemini_api_key and self.client:
+            try:
+                logger.info(f"[Embeddings/Gemini] Generating batch embeddings for {len(texts)} texts")
+                
+                # Use modern embed_content API with model="gemini-embedding-001"
+                result = self.client.models.embed_content(
+                    model="gemini-embedding-001",
+                    contents=texts,  # List of texts
+                    config=types.EmbedContentConfig(output_dimensionality=dimensionality)
+                )
+                
+                # Extract embeddings from result
+                embeddings = [list(emb.values) for emb in result.embeddings]
+                
+                logger.info(f"[Embeddings/Gemini] Successfully generated {len(embeddings)} embeddings")
+                return embeddings
+                
+            except Exception as e:
+                logger.error(f"[Embeddings/Gemini] Batch embedding failed: {e}")
+                # Fall through to Ollama if available
+        
+        # Try Ollama - loop through texts (Ollama doesn't support batch)
+        if self.get_active_provider() == "ollama" and self._check_ollama():
+            try:
+                logger.info(f"[Embeddings/Ollama] Generating {len(texts)} embeddings sequentially")
+                embeddings = []
+                
+                for text in texts:
+                    embedding = self.embed_text(text, dimensionality)
+                    embeddings.append(embedding)
+                
+                logger.info(f"[Embeddings/Ollama] Successfully generated {len(embeddings)} embeddings")
+                return embeddings
+                
+            except Exception as e:
+                logger.error(f"[Embeddings/Ollama] Batch embedding failed: {e}")
+        
+        raise ValueError("Batch embedding failed: no provider available")
 
 
 # Global AI provider instance

@@ -1,4 +1,4 @@
-"""
+﻿"""
 predict.py
 ----------
 Load the trained RandomForest model and expose a predict_failure()
@@ -11,18 +11,6 @@ import os
 import joblib
 import numpy as np
 import pandas as pd
-
-feature_df = pd.DataFrame([{
-    "battery_health": battery_health,
-    "operating_hours": operating_hours,
-    "mission_count": mission_count,
-    "temperature": temperature,
-    "humidity": humidity,
-    "vibration_level": vibration_level,
-    "pressure": pressure
-}])
-
-prob = model.predict_proba(feature_df)[0][1]
 
 # -------------------------------------------------------------------
 # Paths
@@ -76,20 +64,21 @@ def predict_failure(asset_dict: dict) -> float:
     """
     model = _load_model()
 
-    # Build feature vector with defaults
-    feature_vector = np.array([[
-        asset_dict.get("battery_health", 80),
-        asset_dict.get("operating_hours", 100),
-        asset_dict.get("mission_count", 10),
-        asset_dict.get("temperature", 30),
-        asset_dict.get("humidity", 55),
-        asset_dict.get("vibration_level", 3.0),
-        asset_dict.get("pressure", 1.0),
-    ]])
+    # Build feature DataFrame with proper column names (fixes sklearn warning)
+    feature_data = {
+        "battery_health": asset_dict.get("battery_health", 80),
+        "operating_hours": asset_dict.get("operating_hours", 100),
+        "mission_count": asset_dict.get("mission_count", 10),
+        "temperature": asset_dict.get("temperature", 30),
+        "humidity": asset_dict.get("humidity", 55),
+        "vibration_level": asset_dict.get("vibration_level", 3.0),
+        "pressure": asset_dict.get("pressure", 1.0),
+    }
+    feature_df = pd.DataFrame([feature_data], columns=FEATURES)
 
     if model is not None:
         try:
-            proba = model.predict_proba(feature_vector)[0]
+            proba = model.predict_proba(feature_df)[0]
             # Index 1 = failure class
             return float(proba[1]) if len(proba) > 1 else float(proba[0])
         except Exception as e:
@@ -104,6 +93,57 @@ def predict_failure(asset_dict: dict) -> float:
     if asset_dict.get("mission_count", 10) > 50:
         prob += 0.2
     return min(prob, 0.95)
+
+
+def predict_maintenance_all_assets():
+    """
+    Query all assets from database and predict maintenance needs.
+    
+    Returns:
+        List of dicts with asset info + maintenance prediction
+    
+    Educational Note:
+    This queries the PostgreSQL database directly and runs ML predictions
+    on REAL fleet asset data. Used by maintenance_analyst_node in the graph.
+    """
+    from database import get_db
+    from models import Asset
+    
+    db = next(get_db())
+    try:
+        assets = db.query(Asset).all()
+        
+        predictions = []
+        for asset in assets:
+            # Build feature dict
+            asset_dict = {
+                "battery_health": asset.battery_health or 80,
+                "operating_hours": asset.operating_hours or 100,
+                "mission_count": asset.mission_count or 10,
+                "temperature": 30,  # Defaults if not in DB schema
+                "humidity": 55,
+                "vibration_level": 3.0,
+                "pressure": 1.0
+            }
+            
+            # Predict
+            failure_prob = predict_failure(asset_dict)
+            needs_maintenance = failure_prob > 0.6
+            
+            predictions.append({
+                "asset_id": asset.id,  # Asset uses 'id', not 'asset_id'
+                "asset_type": asset.asset_type,
+                "asset_name": asset.name,  # Asset uses 'name', not 'asset_name'
+                "failure_probability": round(failure_prob, 3),
+                "needs_maintenance": needs_maintenance,
+                "battery_health": asset.battery_health,
+                "operating_hours": asset.operating_hours
+            })
+        
+        return predictions
+        
+    finally:
+        db.close()
 
 
 # -------------------------------------------------------------------

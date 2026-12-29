@@ -1,16 +1,17 @@
 import { NavLink } from 'react-router-dom'
-import { LayoutDashboard, Target, ShieldAlert, Wrench, BarChart3, MessageSquare } from 'lucide-react'
+import { LayoutDashboard, Target, ShieldAlert, Wrench, BarChart3, MessageSquare, Radar } from 'lucide-react'
 import { motion } from 'framer-motion'
 import RadarScan from './bits/RadarScan'
 import PulseRing from './bits/PulseRing'
 
 const navItems = [
-  { to: '/', label: 'Dashboard', icon: LayoutDashboard },
-  { to: '/mission-planner', label: 'Mission Planner', icon: Target },
-  { to: '/risk', label: 'Risk Analysis', icon: ShieldAlert },
-  { to: '/maintenance', label: 'Maintenance', icon: Wrench },
+  { to: '/', label: 'Overview', icon: Radar, isHome: true },
+  { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
+  { to: '/command', label: 'Command Center', icon: Target },
+  { to: '/fleet', label: 'Fleet & Maintenance', icon: Wrench },
+  { to: '/doctrine', label: 'Doctrine Vault', icon: ShieldAlert },
   { to: '/analytics', label: 'Analytics', icon: BarChart3 },
-  { to: '/chat', label: 'ANVIKSHA AI', icon: MessageSquare },
+  { to: '/chat', label: 'Tactical Chat', icon: MessageSquare },
 ]
 
 export default function Sidebar() {

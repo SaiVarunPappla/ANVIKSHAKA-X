@@ -1,0 +1,8 @@
+.scrambled-text {
+  display: inline-block;
+  line-height: 1.2;
+}
+
+.scrambled-text > div {
+  display: inline;
+}
