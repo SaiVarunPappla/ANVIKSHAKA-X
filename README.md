@@ -1,4 +1,4 @@
-# ANVIKSHAKA-X V2 — Autonomous Maritime Multi-Agent C4ISR Platform
+# ANVIKSHAKA-X V2 - Autonomous Maritime Multi-Agent C4ISR Platform
 
 **Production-Grade AI Engineering for Naval Operations Intelligence**
 
