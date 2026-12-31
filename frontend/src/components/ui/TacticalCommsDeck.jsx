@@ -149,6 +149,9 @@ export default function TacticalCommsDeck({
       attachments: attachedFiles
     });
     
+    // Minimum delay: 1.1s if sound ON, 0s if sound OFF (instant when silent)
+    const minDelay = sound && !reduced ? 1100 : 0;
+    
     setTimeout(() => {
       playSound('modemChirp');
       setLedStatus('SENT');
@@ -156,7 +159,7 @@ export default function TacticalCommsDeck({
       setAttachedFiles([]);
       setCharCount(0);
       setTimeout(() => setLedStatus('READY'), 1200);
-    }, 420);
+    }, minDelay);
   };
   
   const handleKeyDown = (e) => {

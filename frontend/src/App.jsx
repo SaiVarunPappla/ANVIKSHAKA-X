@@ -1,15 +1,16 @@
 import { Routes, Route, useLocation } from 'react-router-dom';
+import { lazy, Suspense } from 'react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Navbar } from './components/layout/Navbar';
-import { MissionPlanner } from './pages/MissionPlanner';
-import { DoctrineVault } from './pages/DoctrineVault';
-import EntryHero from './pages/EntryHero';
+import EntryHero from './pages/EntryHero'; // Eager-loaded for instant `/` paint
 
-// Rebuilt pages with MW4 Tactical style (zero emojis, zero glassmorphism)
-import Dashboard from './pages/Dashboard';
-import Maintenance from './pages/Maintenance';
-import Analytics from './pages/Analytics';
-import Chat from './pages/Chat';
+// Lazy-loaded route pages for code-splitting
+const MissionPlanner = lazy(() => import('./pages/MissionPlanner'));
+const Dashboard = lazy(() => import('./pages/Dashboard'));
+const Maintenance = lazy(() => import('./pages/Maintenance'));
+const DoctrineVault = lazy(() => import('./pages/DoctrineVault'));
+const Analytics = lazy(() => import('./pages/Analytics'));
+const Chat = lazy(() => import('./pages/Chat'));
 
 // New collapsible sidebar system
 import { SidebarProvider, DesktopSidebar, MobileSidebarDrawer } from './components/ui/SidebarPrimitives';
@@ -24,6 +25,18 @@ const sidebarLinks = [
   { to: '/analytics', label: 'Analytics', icon: BarChart3 },
   { to: '/chat', label: 'Tactical Chat', icon: MessageSquare },
 ];
+
+// Dark MW4-style loading fallback
+const LoadingFallback = () => (
+  <div className="flex items-center justify-center min-h-screen" style={{ backgroundColor: '#070B0A' }}>
+    <div className="text-center">
+      <div className="inline-block w-8 h-8 border-4 border-[#82CB15] border-t-transparent rounded-full animate-spin mb-3" />
+      <p className="text-sm font-mono uppercase tracking-wider" style={{ color: '#A7C4BC' }}>
+        Loading Module...
+      </p>
+    </div>
+  </div>
+);
 
 function App() {
   const location = useLocation();
@@ -51,14 +64,16 @@ function App() {
           <div className="flex-1 flex flex-col min-w-0">
             <Navbar />
             <main className="flex-1 overflow-y-auto">
-              <Routes location={location}>
-                <Route path="/command" element={<MissionPlanner />} />
-                <Route path="/dashboard" element={<Dashboard />} />
-                <Route path="/fleet" element={<Maintenance />} />
-                <Route path="/doctrine" element={<DoctrineVault />} />
-                <Route path="/analytics" element={<Analytics />} />
-                <Route path="/chat" element={<Chat />} />
-              </Routes>
+              <Suspense fallback={<LoadingFallback />}>
+                <Routes location={location}>
+                  <Route path="/command" element={<MissionPlanner />} />
+                  <Route path="/dashboard" element={<Dashboard />} />
+                  <Route path="/fleet" element={<Maintenance />} />
+                  <Route path="/doctrine" element={<DoctrineVault />} />
+                  <Route path="/analytics" element={<Analytics />} />
+                  <Route path="/chat" element={<Chat />} />
+                </Routes>
+              </Suspense>
             </main>
           </div>
         </div>

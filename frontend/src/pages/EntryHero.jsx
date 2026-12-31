@@ -57,9 +57,11 @@ export default function EntryHero() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  // Fetch health + dashboard + documents ONCE on mount (no polling)
+  // Fetch health + dashboard + documents with retry logic (up to 3 attempts)
   useEffect(() => {
     let isMounted = true;
+    let retryCount = 0;
+    const maxRetries = 3;
     
     const fetchData = async () => {
       try {
@@ -88,7 +90,17 @@ export default function EntryHero() {
         setLoading(false);
       } catch (err) {
         console.error('[EntryHero] Data fetch failed:', err);
-        if (isMounted) setLoading(false);
+        
+        if (isMounted) {
+          retryCount++;
+          if (retryCount < maxRetries) {
+            console.log(`[EntryHero] Retrying... (${retryCount}/${maxRetries})`);
+            setTimeout(fetchData, 2500); // Retry after 2.5s
+          } else {
+            console.error('[EntryHero] Max retries reached, giving up');
+            setLoading(false);
+          }
+        }
       }
     };
 
@@ -293,25 +305,41 @@ export default function EntryHero() {
               <div className="rounded border border-[#223830] bg-[#121E1B] px-3 sm:px-4 py-2">
                 <div className="mb-1 font-mono text-xs text-text-muted">FLEET ASSETS</div>
                 <div className="font-mono text-xl sm:text-2xl font-bold tabular-nums text-text-primary">
-                  <NumberTicker value={dashboardStats.fleetAssets} decimals={0} />
+                  {loading || dashboardStats.fleetAssets === 0 ? (
+                    <span className="animate-pulse" style={{ color: '#82CB15' }}>SYNCING...</span>
+                  ) : (
+                    <NumberTicker value={dashboardStats.fleetAssets} decimals={0} />
+                  )}
                 </div>
               </div>
               <div className="rounded border border-[#223830] bg-[#121E1B] px-3 sm:px-4 py-2">
                 <div className="mb-1 font-mono text-xs text-text-muted">INDEXED SOP CHUNKS</div>
                 <div className="font-mono text-xl sm:text-2xl font-bold tabular-nums text-text-primary">
-                  <NumberTicker value={dashboardStats.sopChunks} decimals={0} />
+                  {loading || dashboardStats.sopChunks === 0 ? (
+                    <span className="animate-pulse" style={{ color: '#82CB15' }}>SYNCING...</span>
+                  ) : (
+                    <NumberTicker value={dashboardStats.sopChunks} decimals={0} />
+                  )}
                 </div>
               </div>
               <div className="rounded border border-[#223830] bg-[#121E1B] px-3 sm:px-4 py-2">
                 <div className="mb-1 font-mono text-xs text-text-muted">MISSIONS LOGGED</div>
                 <div className="font-mono text-xl sm:text-2xl font-bold tabular-nums text-text-primary">
-                  <NumberTicker value={dashboardStats.missionsLogged} decimals={0} />
+                  {loading || dashboardStats.missionsLogged === 0 ? (
+                    <span className="animate-pulse" style={{ color: '#82CB15' }}>SYNCING...</span>
+                  ) : (
+                    <NumberTicker value={dashboardStats.missionsLogged} decimals={0} />
+                  )}
                 </div>
               </div>
               <div className="rounded border border-[#223830] bg-[#121E1B] px-3 sm:px-4 py-2">
                 <div className="mb-1 font-mono text-xs text-text-muted">AVG FLEET BATTERY</div>
                 <div className="font-mono text-xl sm:text-2xl font-bold tabular-nums text-text-primary">
-                  <NumberTicker value={dashboardStats.avgBattery} decimals={0} suffix="%" />
+                  {loading || dashboardStats.avgBattery === 0 ? (
+                    <span className="animate-pulse" style={{ color: '#82CB15' }}>SYNCING...</span>
+                  ) : (
+                    <NumberTicker value={dashboardStats.avgBattery} decimals={0} suffix="%" />
+                  )}
                 </div>
               </div>
             </div>

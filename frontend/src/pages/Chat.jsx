@@ -202,15 +202,17 @@ export default function Chat() {
                 {/* Live TextType Datalink Ticker */}
                 <div className="text-xs font-mono overflow-hidden" style={{ color: '#38FF14' }}>
                   <TextType
+                    text={[
+                      "ALL-DOMAIN AI INTELLIGENCE · LIVE NEON + PGVECTOR + RF ML SYNCED",
+                      "7-NODE LANGGRAPH CORE · HYBRID SOP RAG · REAL-TIME FLEET TELEMETRY"
+                    ]}
                     typingSpeed={42}
                     pauseDuration={3000}
                     loop={true}
                     cursorStyle="block"
                     cursorColor="#82CB15"
                     mistakes={0}
-                  >
-                    ALL-DOMAIN NAVAL INTELLIGENCE · LIVE NEON + PGVECTOR + RF ML SYNCED§7-NODE LANGGRAPH CORE · HYBRID SOP RAG · REAL-TIME FLEET TELEMETRY
-                  </TextType>
+                  />
                 </div>
               </div>
             </div>
@@ -295,6 +297,35 @@ export default function Chat() {
                     <ReactMarkdown
                       remarkPlugins={[remarkGfm]}
                       components={{
+                        // Fenced code blocks (pre + code)
+                        pre: ({node, children, ...props}) => (
+                          <pre 
+                            className="my-3 overflow-x-auto rounded border border-[#82CB15]/30 bg-[#07120B] p-3 font-mono text-xs" 
+                            style={{ color: '#38FF14' }}
+                            {...props}
+                          >
+                            {children}
+                          </pre>
+                        ),
+                        // Inline code (react-markdown v9: check className or \n to detect block vs inline)
+                        code: ({node, className, children, ...props}) => {
+                          const isBlock = Boolean(className?.includes('language-')) || String(children).includes('\n');
+                          if (isBlock) {
+                            // Render as block code (inside <pre>)
+                            return <code className={className} {...props}>{children}</code>;
+                          } else {
+                            // Render as crisp inline code (NO giant green banner!)
+                            return (
+                              <code
+                                className="inline rounded bg-[#112418] px-1.5 py-0.5 font-mono text-[0.88em] border border-[#82CB15]/25"
+                                style={{ color: '#38FF14' }}
+                                {...props}
+                              >
+                                {children}
+                              </code>
+                            );
+                          }
+                        },
                         p: ({node, ...props}) => <p className="mb-2 last:mb-0" {...props} />,
                         ul: ({node, ...props}) => <ul className="list-none mb-2 space-y-1" {...props} />,
                         ol: ({node, ...props}) => <ol className="list-decimal list-inside mb-2 space-y-1" {...props} />,
@@ -306,10 +337,6 @@ export default function Chat() {
                         ),
                         strong: ({node, ...props}) => <strong className="font-bold" style={{ color: '#82CB15' }} {...props} />,
                         em: ({node, ...props}) => <em className="italic" {...props} />,
-                        code: ({node, inline, ...props}) => 
-                          inline 
-                            ? <code className="px-1 py-0.5 rounded font-mono text-xs" style={{ backgroundColor: '#1B3B31', color: '#38FF14' }} {...props} />
-                            : <code className="block p-2 rounded font-mono text-xs overflow-x-auto" style={{ backgroundColor: '#1B3B31', color: '#38FF14' }} {...props} />,
                         h1: ({node, ...props}) => <h1 className="text-lg font-bold mb-2" style={{ color: '#82CB15' }} {...props} />,
                         h2: ({node, ...props}) => <h2 className="text-base font-bold mb-2" style={{ color: '#82CB15' }} {...props} />,
                         h3: ({node, ...props}) => <h3 className="text-sm font-bold mb-1" style={{ color: '#82CB15' }} {...props} />

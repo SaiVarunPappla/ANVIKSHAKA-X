@@ -5,10 +5,11 @@ POST /api/chat — ANVIKSHA AI chat assistant endpoint (Full Omniscient Intellig
 """
 
 import logging
+import time
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 from sqlalchemy import func
-from typing import Optional
+from typing import Optional, Dict, List
 
 from schemas import ChatRequest, ChatResponse
 from agents.base_agent import BaseAgent
@@ -18,22 +19,36 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api", tags=["chat"])
 base_agent = BaseAgent()
 
+# In-memory 30-second TTL cache for platform context (avoid repeated Neon round trips)
+_context_cache: Dict[str, any] = {"data": None, "expires_at": 0}
+
+
+def _should_run_rag(message: str) -> bool:
+    """Smart keyword check: only run RAG when query relates to SOPs/doctrine/weather/assets."""
+    msg_lower = message.lower()
+    keywords = [
+        "sop", "doctrine", "weather", "sea state", "wind", "wave", "colreg", "navigation",
+        "emergency", "battery", "reserve", "limit", "comms", "maintenance", "asset",
+        "protocol", "procedure", "contingency", "envelope", "operational"
+    ]
+    return any(kw in msg_lower for kw in keywords)
+
 
 @router.post("/chat", response_model=ChatResponse)
 async def chat(payload: ChatRequest, db: Session = Depends(get_db)):
     """
-    Process chat message via AI (Gemini/Ollama) with FULL OMNISCIENT TACTICAL CONTEXT.
+    Process chat message via AI (Gemini/Ollama) with SMART OMNISCIENT CONTEXT.
     
-    Every message receives:
-    - Platform & system capabilities snapshot
-    - Full mission intelligence (all missions + risk stats)
-    - Complete fleet + live ML telemetry
-    - Always-on hybrid RAG (pgvector + FTS)
+    Features:
+    - Natural, versatile LLM system prompt (like Gemini/ChatGPT + live app awareness)
+    - Smart 30s TTL context cache (missions, fleet, ML) — avoid repeated Neon round trips
+    - Selective RAG (only when query relates to SOPs/doctrine/weather/assets)
+    - Fixed token budgets: swift=450, clever=1400, deep=2800 (no truncation)
     
     Depth modes:
-    - swift: Crisp 2–4 bullet executive readout
-    - clever: Structured tactical intelligence (default)
-    - deep: Exhaustive commander-level briefing
+    - swift: Crisp 2–5 sentences/bullets (450 tokens)
+    - clever: Clear, complete, well-structured answer (1400 tokens, default)
+    - deep: Thorough deep-dive (2800 tokens)
     """
     
     # Extract depth mode
@@ -41,129 +56,162 @@ async def chat(payload: ChatRequest, db: Session = Depends(get_db)):
     if depth not in ["swift", "clever", "deep"]:
         depth = "clever"
     
-    # Build Full-Spectrum Live Tactical Context
+    # Build Omniscient Live Tactical Context (with 30s cache)
     tactical_context = []
+    current_time = time.time()
     
-    try:
-        # ================================================================
-        # 1. PLATFORM & SYSTEM CAPABILITIES SNAPSHOT
-        # ================================================================
-        from ai_provider import get_ai_provider
-        ai_provider = get_ai_provider()
-        ai_name = ai_provider.__class__.__name__.replace('AIProvider', '').lower()
-        
-        # Count RAG chunks
-        from models import KnowledgeChunk
-        total_chunks = db.query(func.count(KnowledgeChunk.id)).scalar() or 0
-        doc_count = db.query(func.count(func.distinct(KnowledgeChunk.doc_name))).scalar() or 0
-        
-        tactical_context.append("=== PLATFORM CAPABILITIES ===")
-        tactical_context.append(f"AI Provider: {ai_name.upper()}")
-        tactical_context.append(f"RAG Engine: pgvector hybrid search ({doc_count} SOP docs, {total_chunks} chunks)")
-        tactical_context.append("Mission Workflow: 7-node LangGraph (telemetry → planner → maintenance → risk → approval → optimizer → brief)")
-        tactical_context.append("Marine Telemetry: Open-Meteo API (live weather, waves, wind)")
-        tactical_context.append("Route Analysis: Haversine distance + 25% battery reserve rule")
-        tactical_context.append("ML Pipeline: RandomForest maintenance prediction")
-        tactical_context.append("")
-        
-        # ================================================================
-        # 2. FULL MISSION INTELLIGENCE
-        # ================================================================
-        from models import Mission, RiskAssessment
-        
-        # Total counts
-        total_missions = db.query(func.count(Mission.id)).scalar() or 0
-        active_missions = db.query(Mission).filter(Mission.status == "active").count()
-        completed_missions = db.query(Mission).filter(Mission.status == "completed").count()
-        
-        # Risk stats
-        risk_scores = db.query(RiskAssessment.risk_score).all()
-        if risk_scores:
-            mean_risk = sum(r[0] for r in risk_scores) / len(risk_scores)
-            high_risk_count = sum(1 for r in risk_scores if r[0] >= 65)
-        else:
-            mean_risk = 0
-            high_risk_count = 0
-        
-        tactical_context.append("=== MISSION INTELLIGENCE ===")
-        tactical_context.append(f"Total Missions: {total_missions} (Active: {active_missions}, Completed: {completed_missions})")
-        tactical_context.append(f"Mean Risk Score: {mean_risk:.1f}/100")
-        tactical_context.append(f"High-Risk Missions: {high_risk_count}")
-        tactical_context.append("")
-        
-        # Latest 10 missions with details
-        recent_missions = (
-            db.query(Mission, RiskAssessment)
-            .outerjoin(RiskAssessment, Mission.id == RiskAssessment.mission_id)
-            .order_by(Mission.created_at.desc())
-            .limit(10)
-            .all()
-        )
-        
-        if recent_missions:
-            tactical_context.append("Latest 10 Missions:")
-            for mission, risk in recent_missions:
-                risk_score = f"{risk.risk_score:.0f}" if risk else "N/A"
-                risk_cat = risk.risk_category if risk else "N/A"
-                success_prob = f"{risk.success_probability:.0f}%" if risk else "N/A"
-                created = mission.created_at.strftime("%Y-%m-%d %H:%M") if mission.created_at else "Unknown"
-                
-                tactical_context.append(
-                    f"  · {mission.name} ({mission.mission_type}) - "
-                    f"Risk: {risk_score}/100 ({risk_cat}), "
-                    f"Success: {success_prob}, "
-                    f"Status: {mission.status}, "
-                    f"Created: {created}"
-                )
+    # Check if cached context is still fresh (30-second TTL)
+    if _context_cache["data"] and current_time < _context_cache["expires_at"]:
+        logger.info(f"[Chat] Using cached platform context (TTL: {_context_cache['expires_at'] - current_time:.1f}s remaining)")
+        tactical_context = _context_cache["data"]
+    else:
+        logger.info("[Chat] Refreshing platform context (cache expired)")
+        try:
+            # ================================================================
+            # 1. PLATFORM & SYSTEM CAPABILITIES SNAPSHOT
+            # ================================================================
+            from ai_provider import get_ai_provider
+            ai_provider = get_ai_provider()
+            ai_name = ai_provider.__class__.__name__.replace('AIProvider', '').lower()
+            
+            # Count RAG chunks
+            from models import KnowledgeChunk
+            total_chunks = db.query(func.count(KnowledgeChunk.id)).scalar() or 0
+            doc_count = db.query(func.count(func.distinct(KnowledgeChunk.doc_name))).scalar() or 0
+            
+            tactical_context.append("=== PLATFORM CAPABILITIES ===")
+            tactical_context.append(f"AI Provider: {ai_name.upper()}")
+            tactical_context.append(f"RAG Engine: pgvector hybrid search ({doc_count} SOP docs, {total_chunks} chunks)")
+            tactical_context.append("Mission Workflow: 7-node LangGraph (telemetry → planner → maintenance → risk → approval → optimizer → brief)")
+            tactical_context.append("Marine Telemetry: Open-Meteo API (live weather, waves, wind)")
+            tactical_context.append("Route Analysis: Haversine distance + 25% battery reserve rule")
+            tactical_context.append("ML Pipeline: RandomForest maintenance prediction")
             tactical_context.append("")
-        
-        # ================================================================
-        # 3. COMPLETE FLEET + LIVE ML TELEMETRY
-        # ================================================================
-        from models import Asset
-        
-        assets = db.query(Asset).all()
-        
-        tactical_context.append("=== FLEET + ML TELEMETRY ===")
-        tactical_context.append(f"Total Assets: {len(assets)}")
-        
-        if assets:
-            # Run fast local ML predictions (<5ms, zero extra LLM call)
-            try:
-                from ml_engine.predict import predict_maintenance_all_assets
-                ml_predictions = predict_maintenance_all_assets()
-            except ImportError:
+            
+            # ================================================================
+            # 2. FULL MISSION INTELLIGENCE
+            # ================================================================
+            from models import Mission, RiskAssessment
+            
+            # Total counts
+            total_missions = db.query(func.count(Mission.id)).scalar() or 0
+            active_missions = db.query(Mission).filter(Mission.status == "active").count()
+            completed_missions = db.query(Mission).filter(Mission.status == "completed").count()
+            
+            # Risk stats
+            risk_scores = db.query(RiskAssessment.risk_score).all()
+            if risk_scores:
+                mean_risk = sum(r[0] for r in risk_scores) / len(risk_scores)
+                high_risk_count = sum(1 for r in risk_scores if r[0] >= 60)  # Align with Commander gate
+            else:
+                mean_risk = 0
+                high_risk_count = 0
+            
+            tactical_context.append("=== MISSION INTELLIGENCE ===")
+            tactical_context.append(f"Total Missions: {total_missions} (Active: {active_missions}, Completed: {completed_missions})")
+            tactical_context.append(f"Mean Risk Score: {mean_risk:.1f}/100")
+            tactical_context.append(f"High-Risk Missions (≥60): {high_risk_count}")
+            tactical_context.append("")
+            
+            # Latest 10 missions with details
+            recent_missions = (
+                db.query(Mission, RiskAssessment)
+                .outerjoin(RiskAssessment, Mission.id == RiskAssessment.mission_id)
+                .order_by(Mission.created_at.desc())
+                .limit(10)
+                .all()
+            )
+            
+            if recent_missions:
+                tactical_context.append("Latest 10 Missions:")
+                for mission, risk in recent_missions:
+                    risk_score = f"{risk.risk_score:.0f}" if risk else "N/A"
+                    risk_cat = risk.risk_category if risk else "N/A"
+                    success_prob = f"{risk.success_probability:.0f}%" if risk else "N/A"
+                    created = mission.created_at.strftime("%Y-%m-%d %H:%M") if mission.created_at else "Unknown"
+                    
+                    tactical_context.append(
+                        f"  · {mission.name} ({mission.mission_type}) - "
+                        f"Risk: {risk_score}/100 ({risk_cat}), "
+                        f"Success: {success_prob}, "
+                        f"Status: {mission.status}, "
+                        f"Created: {created}"
+                    )
+                tactical_context.append("")
+            
+            # ================================================================
+            # 3. COMPLETE FLEET + LIVE ML TELEMETRY
+            # ================================================================
+            from models import Asset
+            
+            assets = db.query(Asset).all()
+            
+            tactical_context.append("=== FLEET + ML TELEMETRY ===")
+            tactical_context.append(f"Total Assets: {len(assets)}")
+            
+            if assets:
+                # Run fast local ML predictions (<5ms, zero extra LLM call)
                 try:
-                    from ml.predict import predict_maintenance_all_assets
+                    from ml_engine.predict import predict_maintenance_all_assets
                     ml_predictions = predict_maintenance_all_assets()
-                except:
-                    ml_predictions = []
-            
-            # Build asset lookup by ID (integer primary key)
-            ml_lookup = {p["asset_id"]: p for p in ml_predictions}
-            
-            for asset in assets:
-                ml_data = ml_lookup.get(asset.id, {})
-                failure_prob = ml_data.get("failure_probability", 0) * 100 if ml_data else 0
-                # Derive risk tier from failure probability
-                if failure_prob >= 25:
-                    ml_risk = "CRITICAL" if failure_prob >= 50 else "CAUTION"
-                else:
-                    ml_risk = "NOMINAL"
+                except ImportError:
+                    try:
+                        from ml.predict import predict_maintenance_all_assets
+                        ml_predictions = predict_maintenance_all_assets()
+                    except:
+                        ml_predictions = []
                 
-                tactical_context.append(
-                    f"  · {asset.name} ({asset.asset_type}): "
-                    f"Battery {asset.battery_health}%, "
-                    f"Op Hrs {asset.operating_hours}h, "
-                    f"Missions {asset.mission_count}, "
-                    f"Status {asset.status}, "
-                    f"ML Failure Risk {failure_prob:.1f}% ({ml_risk})"
-                )
+                # Build asset lookup by ID (integer primary key)
+                ml_lookup = {p["asset_id"]: p for p in ml_predictions}
+                
+                for asset in assets:
+                    ml_data = ml_lookup.get(asset.id, {})
+                    failure_prob = ml_data.get("failure_probability", 0) * 100 if ml_data else 0
+                    # Derive risk tier from failure probability
+                    if failure_prob >= 25:
+                        ml_risk = "CRITICAL" if failure_prob >= 50 else "CAUTION"
+                    else:
+                        ml_risk = "NOMINAL"
+                    
+                    tactical_context.append(
+                        f"  · {asset.name} ({asset.asset_type}): "
+                        f"Battery {asset.battery_health}%, "
+                        f"Op Hrs {asset.operating_hours}h, "
+                        f"Missions {asset.mission_count}, "
+                        f"Status {asset.status}, "
+                        f"ML Failure Risk {failure_prob:.1f}% ({ml_risk})"
+                    )
+                tactical_context.append("")
+            
+            # List all indexed SOPs (not full RAG yet, just doc list)
+            all_docs = db.query(func.distinct(KnowledgeChunk.doc_name)).all()
+            if all_docs:
+                doc_names = [d[0] for d in all_docs]
+                tactical_context.append(f"Indexed SOPs: {', '.join(doc_names)}")
+                tactical_context.append("")
+            
+            # Cache for 30 seconds
+            _context_cache["data"] = tactical_context
+            _context_cache["expires_at"] = current_time + 30.0
+            logger.info("[Chat] Platform context cached (30s TTL)")
+            
+        except Exception as ctx_error:
+            logger.warning(f"[Chat] Failed to load tactical context: {ctx_error}")
+            tactical_context.append(f"ERROR: Failed to load live tactical data ({ctx_error})")
             tactical_context.append("")
-        
-        # ================================================================
-        # 4. ALWAYS-ON HYBRID RAG (pgvector + FTS)
-        # ================================================================
+            # Cache error state for 10s to avoid hammering DB
+            _context_cache["data"] = tactical_context
+            _context_cache["expires_at"] = current_time + 10.0
+    
+    # Build context string from cached/fresh data
+    context_str = "\n".join(tactical_context) if tactical_context else "No live data available."
+    
+    # ================================================================
+    # 4. SELECTIVE RAG (only when query relates to SOPs/doctrine/weather/assets)
+    # ================================================================
+    rag_context_str = ""
+    if _should_run_rag(payload.message):
+        logger.info("[Chat] Running selective RAG (SOP/doctrine query detected)")
         from rag.rag_service import hybrid_search_sync
         
         try:
@@ -171,31 +219,23 @@ async def chat(payload: ChatRequest, db: Session = Depends(get_db)):
             rag_hits = rag_results.get("results", [])
             
             if rag_hits:
-                tactical_context.append("=== RELEVANT NAVAL SOPs ===")
+                rag_lines = ["=== RELEVANT NAVAL SOPs ==="]
                 for hit in rag_hits:
-                    tactical_context.append(
+                    rag_lines.append(
                         f"  · {hit['doc_name']} § {hit['section_title']} "
                         f"(score {hit['relevance_score']:.3f}):"
                     )
-                    tactical_context.append(f"    {hit['content'][:200]}...")
-                tactical_context.append("")
+                    rag_lines.append(f"    {hit['content'][:200]}...")
+                rag_context_str = "\n".join(rag_lines)
         except Exception as rag_err:
             logger.warning(f"[Chat] RAG search failed: {rag_err}")
-        
-        # List all indexed SOPs
-        all_docs = db.query(func.distinct(KnowledgeChunk.doc_name)).all()
-        if all_docs:
-            doc_names = [d[0] for d in all_docs]
-            tactical_context.append(f"Indexed SOPs: {', '.join(doc_names)}")
-            tactical_context.append("")
+    else:
+        logger.info("[Chat] Skipping RAG (general/meta question, no SOP keywords)")
     
-    except Exception as ctx_error:
-        logger.warning(f"[Chat] Failed to load tactical context: {ctx_error}")
-        tactical_context.append(f"ERROR: Failed to load live tactical data ({ctx_error})")
-        tactical_context.append("")
-    
-    # Build context string
-    context_str = "\n".join(tactical_context) if tactical_context else "No live data available."
+    # Combine platform context + selective RAG
+    full_context_str = context_str
+    if rag_context_str:
+        full_context_str += "\n\n" + rag_context_str
     
     # ================================================================
     # BUILD DEPTH-AWARE SYSTEM PROMPT
@@ -203,41 +243,52 @@ async def chat(payload: ChatRequest, db: Session = Depends(get_db)):
     
     depth_instructions = {
         "swift": (
-            "SWIFT MODE: Provide a crisp 2–4 bullet executive readout. "
-            "Cite exact live metrics (mission counts, risk scores, battery %, ML failure %). "
-            "No fluff. Pure tactical intelligence."
+            "SWIFT MODE: Concise 2–5 sentences or bullets. Direct, accurate, conversational. "
+            "Cite exact live metrics when relevant (mission counts, risk scores, battery %, ML failure %). "
+            "Skip elaboration—answer the question cleanly."
         ),
         "clever": (
-            "CLEVER MODE: Provide structured, clear tactical intelligence. "
-            "Cite exact mission/fleet/ML/SOP facts. Answer every part of the question directly. "
-            "Use clean Markdown (bold headings, concise bullets). "
-            "No generic filler—ground every statement in live telemetry."
+            "CLEVER MODE: Clear, complete, well-structured answer. "
+            "Answer ANY question naturally and directly (general knowledge, coding, debugging, system design, math, "
+            "maritime strategy, app architecture, or live fleet/mission ops). "
+            "Only cite live Neon mission/fleet/ML/SOP metrics when the question actually involves ANVIKSHAKA-X, "
+            "missions, assets, maintenance, weather, or naval SOPs—and when citing them, always be 100% accurate to the live context. "
+            "NEVER force theatrical uppercase military headers or dump unrelated fleet/mission numbers when the user asks a general, "
+            "conversational, or coding question! "
+            "Use clean Markdown (`inline code`, **bold**, bullets) naturally—not forced."
         ),
         "deep": (
-            "DEEP MODE: Provide an exhaustive commander-level briefing. "
-            "Full telemetry breakdown, ML risk drivers, exact SOP rule citations, "
-            "tradeoffs, and concrete operational recommendations. "
-            "Structure with Markdown headings. Leave no question unanswered."
+            "DEEP MODE: Thorough deep-dive. "
+            "Answer ANY question exhaustively with full context, examples, and reasoning (general knowledge, coding, debugging, "
+            "system design, math, maritime strategy, app architecture, or live fleet/mission ops). "
+            "Only cite live Neon mission/fleet/ML/SOP metrics when the question actually involves ANVIKSHAKA-X, missions, assets, "
+            "maintenance, weather, or naval SOPs—and when citing them, always be 100% accurate to the live context. "
+            "NEVER force theatrical uppercase military headers or dump unrelated fleet/mission numbers when the user asks a general, "
+            "conversational, or coding question! "
+            "Use clean Markdown headings, code blocks, and structured sections naturally."
         )
     }
     
     system_prompt = (
-        "You are ANVIKSHAKA-X, the omniscient AI intelligence core embedded in a Naval "
-        "autonomous mission platform. You have complete real-time access to ALL missions, "
-        "fleet assets, ML predictions, and Naval SOPs. You answer questions about mission "
-        "status, fleet health, maintenance risk, weather limits, route planning, ML predictions, "
-        "platform architecture, LangGraph workflows, RAG operations, and general maritime/defense strategy.\n\n"
+        "You are an intelligent, articulate, all-purpose AI assistant (like Gemini or ChatGPT) embedded in ANVIKSHAKA-X, "
+        "a Naval autonomous mission platform. You answer ANY question accurately, naturally, and directly:\n"
+        "- General knowledge (science, history, math, coding, debugging, system design)\n"
+        "- Live ANVIKSHAKA-X operations (missions, fleet, maintenance, weather, SOPs)\n"
+        "- Platform architecture (LangGraph, RAG, ML, pgvector, React, FastAPI)\n\n"
         
         f"{depth_instructions[depth]}\n\n"
         
         "STRICT RULES:\n"
-        "- NEVER fabricate metrics that aren't in the live context below\n"
-        "- Cite exact numbers (risk scores, battery %, failure probabilities, SOP sections)\n"
-        "- Use clean Markdown: **bold headings**, `inline code`, bullet lists\n"
-        "- Zero robotic filler ('I'd be happy to', 'Let me help', 'As an AI')\n"
-        "- Never restrict topics based on depth—answer fully within your mode\n\n"
+        "- Answer conversationally and naturally—be articulate, helpful, and direct\n"
+        "- NEVER force theatrical uppercase military headers or dump unrelated fleet/mission numbers when the user asks a general, "
+        "conversational, or coding question (e.g., 'explain binary search', 'how does React work', 'what is LangGraph')\n"
+        "- Only cite live Neon mission/fleet/ML/SOP metrics when the question ACTUALLY involves ANVIKSHAKA-X operations "
+        "(missions, assets, maintenance, weather, or naval SOPs)\n"
+        "- When citing live metrics, always be 100% accurate to the context below\n"
+        "- Use clean Markdown naturally: `inline code`, **bold**, bullets, headings (not forced)\n"
+        "- Zero robotic filler ('I'd be happy to', 'Let me help', 'As an AI')\n\n"
         
-        f"LIVE TACTICAL CONTEXT:\n{context_str}"
+        f"LIVE TACTICAL CONTEXT (cite ONLY when relevant to the question):\n{full_context_str}"
     )
     
     # Build user prompt with conversation history
@@ -281,11 +332,11 @@ async def chat(payload: ChatRequest, db: Session = Depends(get_db)):
     if ai_available:
         logger.info(f"[Chat] Calling AI provider: {ai_provider} with model: {ai_model}")
         
-        # Token allocation by depth
+        # Fixed token budgets by depth (no truncation)
         max_tokens = {
-            "swift": 200,
-            "clever": 500,
-            "deep": 1200
+            "swift": 450,       # Concise 2–5 sentences/bullets
+            "clever": 1400,     # Clear, complete, well-structured answer
+            "deep": 2800        # Thorough deep-dive
         }[depth]
         
         response_text = base_agent.call_llm(system_prompt, user_prompt, max_tokens=max_tokens)

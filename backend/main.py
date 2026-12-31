@@ -91,26 +91,35 @@ async def startup_init():
     except Exception as e:
         logger.error(f"[Startup] AI initialization failed: {e}")
     
-    # Create tables if they don't exist (idempotent)
-    try:
-        logger.info("[Startup] Creating database tables...")
-        Base.metadata.create_all(bind=engine)
-        logger.info("[Startup] Database tables created successfully")
-        
-        # Enable pgvector for RAG (Step 3)
-        pgvector_enabled = enable_pgvector()
-        if pgvector_enabled:
-            logger.info("[Startup] pgvector extension ready for RAG")
-        
-        # Only seed if explicitly enabled (avoid on serverless cold starts)
-        if os.getenv("SEED_DATABASE", "false").lower() == "true":
-            seed_database()
-            logger.info("[Startup] Database seeded")
-        else:
-            logger.info("[Startup] Database seeding disabled (SEED_DATABASE not set)")
-    except Exception as e:
-        logger.error(f"[Startup] Initialization failed: {e}", exc_info=True)
-        # Don't crash the app - let individual endpoints handle DB errors
+    # On Vercel, skip expensive startup DDL (tables/pgvector/seed already exist in Neon)
+    # Unless FORCE_INIT_DB=true (for local dev or one-time production setup)
+    is_vercel = bool(os.getenv("VERCEL"))
+    force_init = os.getenv("FORCE_INIT_DB", "false").lower() == "true"
+    
+    if is_vercel and not force_init:
+        logger.info("[Startup] Vercel serverless mode: skipping startup DDL (FORCE_INIT_DB not set)")
+        logger.info("[Startup] Assuming Neon DB already initialized (tables, pgvector, seed)")
+    else:
+        # Local dev or forced init: run full startup initialization
+        try:
+            logger.info("[Startup] Creating database tables...")
+            Base.metadata.create_all(bind=engine)
+            logger.info("[Startup] Database tables created successfully")
+            
+            # Enable pgvector for RAG (Step 3)
+            pgvector_enabled = enable_pgvector()
+            if pgvector_enabled:
+                logger.info("[Startup] pgvector extension ready for RAG")
+            
+            # Only seed if explicitly enabled
+            if os.getenv("SEED_DATABASE", "false").lower() == "true":
+                seed_database()
+                logger.info("[Startup] Database seeded")
+            else:
+                logger.info("[Startup] Database seeding disabled (SEED_DATABASE not set)")
+        except Exception as e:
+            logger.error(f"[Startup] Initialization failed: {e}", exc_info=True)
+            # Don't crash the app - let individual endpoints handle DB errors
     
     logger.info("[Startup] ========================================")
     logger.info("[Startup] Initialization complete")

@@ -5,11 +5,14 @@ This module is copied from ml/predict.py and adapted to run inside backend/
 for Vercel serverless deployment (Root Directory: backend/).
 
 The trained model (maintenance_model.pkl) must be in backend/ml_engine/models/
+
+NUMPY-ONLY: pandas removed to shrink Vercel bundle by ~60 MB (verified identical predictions)
 """
 
 import os
 import joblib
-import pandas as pd
+import numpy as np
+import warnings
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 MODEL_PATH = os.path.join(SCRIPT_DIR, "models", "maintenance_model.pkl")
@@ -65,11 +68,16 @@ def predict_failure(asset_dict: dict) -> float:
         "vibration_level": asset_dict.get("vibration_level", 3.0),
         "pressure": asset_dict.get("pressure", 1.0),
     }
-    feature_df = pd.DataFrame([feature_data], columns=FEATURES)
+    
+    # Build 2D numpy array (shape: [1, 7]) directly from features
+    feature_array = np.array([[feature_data[f] for f in FEATURES]], dtype=float)
 
     if model is not None:
         try:
-            proba = model.predict_proba(feature_df)[0]
+            # Suppress sklearn warning about feature names (expected when using numpy)
+            with warnings.catch_warnings():
+                warnings.filterwarnings("ignore", message="X does not have valid feature names")
+                proba = model.predict_proba(feature_array)[0]
             return float(proba[1]) if len(proba) > 1 else float(proba[0])
         except Exception as e:
             print(f"[ML Engine] WARNING: Prediction failed: {e}")
