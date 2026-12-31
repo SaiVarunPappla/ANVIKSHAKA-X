@@ -395,12 +395,18 @@ export default function TacticalCommsDeck({
                 disabled={disabled}
                 rows={1}
                 placeholder=""
-                className="w-full bg-transparent border-none outline-none font-mono text-sm leading-relaxed resize-none disabled:opacity-50"
+                className="w-full bg-transparent resize-none disabled:opacity-50"
                 style={{
                   color: '#38FF14', // phosphorColor: vibrant CRT phosphor green
+                  fontFamily: 'Geist Mono, monospace',
+                  fontSize: '14px',
+                  lineHeight: '1.6',
                   maxHeight: '120px',
                   overflowY: 'auto',
-                  caretColor: '#82CB15' // block caret color
+                  caretColor: '#82CB15',
+                  border: 'none',
+                  outline: 'none',
+                  boxShadow: 'none',
                 }}
               />
               

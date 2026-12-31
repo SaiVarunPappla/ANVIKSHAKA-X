@@ -17,6 +17,12 @@ import {
 import { sendChatMessage } from '../lib/api';
 import api from '../lib/api';
 
+// Module-level constant for TextType datalink lines (prevents re-render resets)
+const DATALINK_LINES = [
+  "ALL-DOMAIN AI INTELLIGENCE · LIVE NEON + PGVECTOR + RF ML SYNCED",
+  "7-NODE LANGGRAPH CORE · HYBRID SOP RAG · REAL-TIME FLEET TELEMETRY"
+];
+
 /**
  * /chat — AI Intelligence & Tactical Chat Console
  * 
@@ -36,6 +42,7 @@ import api from '../lib/api';
  */
 export default function Chat() {
   const location = useLocation();
+  const [datalinkIndex, setDatalinkIndex] = useState(0);
   const [messages, setMessages] = useState([
     { 
       id: 1, 
@@ -56,6 +63,14 @@ export default function Chat() {
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, loading]);
+  
+  // Cycle datalink lines every 8 seconds
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setDatalinkIndex((prev) => (prev + 1) % DATALINK_LINES.length);
+    }, 8000);
+    return () => clearInterval(interval);
+  }, []);
   
   // Check AI status on mount
   useEffect(() => {
@@ -202,17 +217,14 @@ export default function Chat() {
                 {/* Live TextType Datalink Ticker */}
                 <div className="text-xs font-mono overflow-hidden" style={{ color: '#38FF14' }}>
                   <TextType
-                    text={[
-                      "ALL-DOMAIN AI INTELLIGENCE · LIVE NEON + PGVECTOR + RF ML SYNCED",
-                      "7-NODE LANGGRAPH CORE · HYBRID SOP RAG · REAL-TIME FLEET TELEMETRY"
-                    ]}
-                    typingSpeed={42}
-                    pauseDuration={3000}
-                    loop={true}
+                    key={datalinkIndex}
+                    typingSpeed={35}
+                    pauseDuration={2000}
+                    loop={false}
                     cursorStyle="block"
-                    cursorColor="#82CB15"
-                    mistakes={0}
-                  />
+                  >
+                    {DATALINK_LINES[datalinkIndex]}
+                  </TextType>
                 </div>
               </div>
             </div>

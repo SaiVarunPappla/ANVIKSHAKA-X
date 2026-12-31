@@ -428,3 +428,5 @@ export const DoctrineVault = () => {
     </div>
   );
 };
+
+export default DoctrineVault;

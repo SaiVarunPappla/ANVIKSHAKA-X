@@ -37,6 +37,7 @@ export default function EntryHero() {
     avgBattery: 0,
   });
   const [loading, setLoading] = useState(true);
+  const [healthLoading, setHealthLoading] = useState(true);
   const [paletteOpen, setPaletteOpen] = useState(false);
 
   // Refs for AnimatedBeam
@@ -57,50 +58,63 @@ export default function EntryHero() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  // Fetch health + dashboard + documents with retry logic (up to 3 attempts)
+  // Fetch health + dashboard + documents with retry logic using allSettled
   useEffect(() => {
     let isMounted = true;
-    let retryCount = 0;
-    const maxRetries = 3;
+    const retryTimeouts = [];
     
-    const fetchData = async () => {
-      try {
-        const [healthData, dashData, docsData] = await Promise.all([
-          getHealth(),
-          getDashboard(),
-          getDocuments()
-        ]);
-        
-        if (!isMounted) return;
-        
-        setHealth(healthData);
-        
-        // Calculate real SOP chunk count from documents array
-        const totalChunks = Array.isArray(docsData) 
-          ? docsData.reduce((sum, doc) => sum + (doc.chunk_count || 0), 0)
-          : 0;
-        
-        setDashboardStats({
-          fleetAssets: dashData.total_assets || 0,
-          sopChunks: totalChunks,
-          missionsLogged: dashData.total_missions || 0,
-          avgBattery: Math.round(dashData.fleet_health_pct || 0),
-        });
-        
-        setLoading(false);
-      } catch (err) {
-        console.error('[EntryHero] Data fetch failed:', err);
-        
-        if (isMounted) {
-          retryCount++;
-          if (retryCount < maxRetries) {
-            console.log(`[EntryHero] Retrying... (${retryCount}/${maxRetries})`);
-            setTimeout(fetchData, 2500); // Retry after 2.5s
-          } else {
-            console.error('[EntryHero] Max retries reached, giving up');
-            setLoading(false);
+    const fetchWithRetry = async (fetchFn, setter, maxRetries = 4) => {
+      for (let attempt = 0; attempt < maxRetries; attempt++) {
+        try {
+          const result = await fetchFn();
+          if (isMounted) {
+            setter(result);
+          }
+          return { success: true, result };
+        } catch (err) {
+          console.error(`[EntryHero] Fetch attempt ${attempt + 1}/${maxRetries} failed:`, err);
+          
+          if (attempt < maxRetries - 1 && isMounted) {
+            await new Promise(resolve => {
+              const timeout = setTimeout(resolve, 3000);
+              retryTimeouts.push(timeout);
+            });
           }
         }
+      }
+      return { success: false, result: null };
+    };
+    
+    const fetchData = async () => {
+      // Use allSettled to run all 3 fetches independently
+      const [healthResult, dashResult, docsResult] = await Promise.allSettled([
+        fetchWithRetry(getHealth, (data) => {
+          setHealth(data);
+          setHealthLoading(false);
+        }),
+        fetchWithRetry(getDashboard, (data) => {
+          setDashboardStats({
+            fleetAssets: data.total_assets || 0,
+            sopChunks: 0, // Will be overwritten by docs
+            missionsLogged: data.total_missions || 0,
+            avgBattery: Math.round(data.fleet_health_pct || 0),
+          });
+        }),
+        fetchWithRetry(getDocuments, (data) => {
+          const docList = Array.isArray(data) ? data : (data.documents || []);
+          const totalChunks = docList.reduce((sum, doc) => sum + (doc.chunk_count || 0), 0);
+          
+          setDashboardStats(prev => ({
+            ...prev,
+            sopChunks: totalChunks
+          }));
+        })
+      ]);
+      
+      // All requests completed (success or failure)
+      if (isMounted) {
+        setLoading(false);
+        setHealthLoading(false);
       }
     };
 
@@ -108,23 +122,24 @@ export default function EntryHero() {
     
     return () => {
       isMounted = false;
+      retryTimeouts.forEach(timeout => clearTimeout(timeout));
     };
   }, []);
 
   // Match Navbar.jsx exact status logic
-  const getDotColor = (key, boolKey) => {
-    if (!health) return 'bg-gray-600';
+  const getDotColor = (key) => {
+    if (!health || healthLoading) return 'bg-[#F59E0B]'; // Amber while loading
     
     if (key === 'database') {
       return health.database === 'connected' && health.pgvector_enabled 
-        ? 'bg-tactical-sonar-teal' 
+        ? 'bg-[#34D399]'  // Emerald-400
         : 'bg-gray-600';
     }
     if (key === 'ai') {
-      return health.ai_available ? 'bg-tactical-sonar-teal' : 'bg-gray-600';
+      return health.ai_available ? 'bg-[#34D399]' : 'bg-gray-600';
     }
     if (key === 'ml') {
-      return health.ml_model_loaded ? 'bg-tactical-sonar-teal' : 'bg-gray-600';
+      return health.ml_model_loaded ? 'bg-[#34D399]' : 'bg-gray-600';
     }
     return 'bg-gray-600';
   };
@@ -163,22 +178,31 @@ export default function EntryHero() {
           ANVIKSHAKA-X // V2.0 MARITIME C4ISR
         </div>
         <div className="flex items-center gap-3 sm:gap-4">
-          {!loading && health && (
-            <>
-              <div className="flex items-center gap-1.5">
-                <div className={`h-2 w-2 rounded-full ${getDotColor('database')}`} />
-                <span className="hidden sm:inline font-mono text-xs text-text-secondary">NEON PGVECTOR</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <div className={`h-2 w-2 rounded-full ${getDotColor('ai')}`} />
-                <span className="hidden sm:inline font-mono text-xs text-text-secondary">GEMINI</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <div className={`h-2 w-2 rounded-full ${getDotColor('ml')}`} />
-                <span className="hidden sm:inline font-mono text-xs text-text-secondary">RF ML</span>
-              </div>
-            </>
-          )}
+          {/* Always render pills immediately - pulse amber while loading, emerald when ready */}
+          <div className="flex items-center gap-1.5">
+            <div 
+              className={`h-2 w-2 rounded-full transition-colors ${
+                healthLoading ? 'bg-[#F59E0B] animate-pulse' : getDotColor('database')
+              }`} 
+            />
+            <span className="hidden sm:inline font-mono text-xs text-text-secondary">NEON PGVECTOR</span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <div 
+              className={`h-2 w-2 rounded-full transition-colors ${
+                healthLoading ? 'bg-[#F59E0B] animate-pulse' : getDotColor('ai')
+              }`} 
+            />
+            <span className="hidden sm:inline font-mono text-xs text-text-secondary">GEMINI</span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <div 
+              className={`h-2 w-2 rounded-full transition-colors ${
+                healthLoading ? 'bg-[#F59E0B] animate-pulse' : getDotColor('ml')
+              }`} 
+            />
+            <span className="hidden sm:inline font-mono text-xs text-text-secondary">RF ML</span>
+          </div>
         </div>
       </div>
 
@@ -305,8 +329,8 @@ export default function EntryHero() {
               <div className="rounded border border-[#223830] bg-[#121E1B] px-3 sm:px-4 py-2">
                 <div className="mb-1 font-mono text-xs text-text-muted">FLEET ASSETS</div>
                 <div className="font-mono text-xl sm:text-2xl font-bold tabular-nums text-text-primary">
-                  {loading || dashboardStats.fleetAssets === 0 ? (
-                    <span className="animate-pulse" style={{ color: '#82CB15' }}>SYNCING...</span>
+                  {loading ? (
+                    <span className="text-[#7C968E] animate-pulse">---</span>
                   ) : (
                     <NumberTicker value={dashboardStats.fleetAssets} decimals={0} />
                   )}
@@ -315,8 +339,8 @@ export default function EntryHero() {
               <div className="rounded border border-[#223830] bg-[#121E1B] px-3 sm:px-4 py-2">
                 <div className="mb-1 font-mono text-xs text-text-muted">INDEXED SOP CHUNKS</div>
                 <div className="font-mono text-xl sm:text-2xl font-bold tabular-nums text-text-primary">
-                  {loading || dashboardStats.sopChunks === 0 ? (
-                    <span className="animate-pulse" style={{ color: '#82CB15' }}>SYNCING...</span>
+                  {loading ? (
+                    <span className="text-[#7C968E] animate-pulse">---</span>
                   ) : (
                     <NumberTicker value={dashboardStats.sopChunks} decimals={0} />
                   )}
@@ -325,8 +349,8 @@ export default function EntryHero() {
               <div className="rounded border border-[#223830] bg-[#121E1B] px-3 sm:px-4 py-2">
                 <div className="mb-1 font-mono text-xs text-text-muted">MISSIONS LOGGED</div>
                 <div className="font-mono text-xl sm:text-2xl font-bold tabular-nums text-text-primary">
-                  {loading || dashboardStats.missionsLogged === 0 ? (
-                    <span className="animate-pulse" style={{ color: '#82CB15' }}>SYNCING...</span>
+                  {loading ? (
+                    <span className="text-[#7C968E] animate-pulse">---</span>
                   ) : (
                     <NumberTicker value={dashboardStats.missionsLogged} decimals={0} />
                   )}
@@ -335,8 +359,8 @@ export default function EntryHero() {
               <div className="rounded border border-[#223830] bg-[#121E1B] px-3 sm:px-4 py-2">
                 <div className="mb-1 font-mono text-xs text-text-muted">AVG FLEET BATTERY</div>
                 <div className="font-mono text-xl sm:text-2xl font-bold tabular-nums text-text-primary">
-                  {loading || dashboardStats.avgBattery === 0 ? (
-                    <span className="animate-pulse" style={{ color: '#82CB15' }}>SYNCING...</span>
+                  {loading ? (
+                    <span className="text-[#7C968E] animate-pulse">---</span>
                   ) : (
                     <NumberTicker value={dashboardStats.avgBattery} decimals={0} suffix="%" />
                   )}

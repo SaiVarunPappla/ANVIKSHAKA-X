@@ -63,7 +63,10 @@ export default function Analytics() {
     ? assets.reduce((sum, a) => sum + (a.battery_health || 0), 0) / assets.length
     : 0;
   const highRiskShare = filteredMissions.length > 0
-    ? (filteredMissions.filter(m => m.risk_score >= 70).length / filteredMissions.length) * 100
+    ? (filteredMissions.filter(m => 
+        (m.risk_score >= 60) || 
+        (String(m.risk_category).toUpperCase() === 'HIGH')
+      ).length / filteredMissions.length) * 100
     : 0;
   
   // Group filtered missions by type (case-insensitive) and count them

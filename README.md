@@ -53,16 +53,20 @@ Then uncomment the row below:
 | ![ANVIKSHAKA-X Demo](docs/screenshots/anvikshakademo.gif) |
 -->
 
-| **Mission Planner (LangGraph SSE + HITL)** | **Command Dashboard (Mission Intelligence)** |
-|---------------------------------------------|----------------------------------------------|
-| ![Mission Planner](docs/screenshots/anvik2.png) | ![Command Dashboard](docs/screenshots/anvik5.png) |
+| **Command Dashboard (Mission Intelligence)** | **Command Center (Bay of Bengal Map Cockpit)** |
+|----------------------------------------------|------------------------------------------------|
+| ![Command Dashboard](docs/screenshots/anvik2.png) | ![Command Center Map](docs/screenshots/anvik3.png) |
 
-| **Fleet Maintenance (ML + Asset Inspector)** | **Doctrine RAG Vault (Hybrid Search)** |
-|----------------------------------------------|----------------------------------------|
-| ![Fleet Maintenance](docs/screenshots/anvik6.png) | ![Doctrine Vault](docs/screenshots/anvik7.png) |
+| **Command Center + Live 7-Node LangGraph Execution Sheet** | **Fleet & ML Maintenance Console** |
+|-----------------------------------------------------------|-------------------------------------|
+| ![LangGraph Sheet](docs/screenshots/anvik4.png) | ![Fleet Maintenance](docs/screenshots/anvik5.png) |
 
-| **3D Tactical AI Chat Terminal** |
-|----------------------------------|
+| **Doctrine RAG Vault (pgvector + FTS)** | **Analytics & Intel Dashboard** |
+|-----------------------------------------|--------------------------------|
+| ![Doctrine Vault](docs/screenshots/anvik6.png) | ![Analytics](docs/screenshots/anvik7.png) |
+
+| **3D Tactical Hardware AI Terminal** |
+|--------------------------------------|
 | ![Chat Terminal](docs/screenshots/anvik8.png) |
 
 ---

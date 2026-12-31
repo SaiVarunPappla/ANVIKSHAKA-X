@@ -1496,3 +1496,5 @@ export const MissionPlanner = () => {
     </>
   );
 };
+
+export default MissionPlanner;
