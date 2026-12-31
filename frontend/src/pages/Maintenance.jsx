@@ -69,10 +69,13 @@ export default function Maintenance() {
       const assetsList = assetsResponse.data || [];
       setAssets(assetsList);
       
-      // Run ML scan if assets exist
+      // Run FAST ML scan (without AI narrative) if assets exist
       if (assetsList.length > 0) {
         setScanning(true);
-        const predResponse = await api.post('/maintenance', { asset_ids: null });
+        const predResponse = await api.post('/maintenance', { 
+          asset_ids: null, 
+          include_ai: false  // Fast initial load: ML-only, no Gemini narrative
+        });
         const predictionsList = predResponse.data || [];
         setPredictions(predictionsList);
         
@@ -107,7 +110,11 @@ export default function Maintenance() {
   const runFleetScan = async () => {
     setScanning(true);
     try {
-      const predResponse = await api.post('/maintenance', { asset_ids: null });
+      // Full ML + AI scan when user explicitly clicks "Run Live ML Fleet Scan"
+      const predResponse = await api.post('/maintenance', { 
+        asset_ids: null, 
+        include_ai: true  // Full scan with Gemini narrative
+      });
       const predictionsList = predResponse.data || [];
       setPredictions(predictionsList);
       

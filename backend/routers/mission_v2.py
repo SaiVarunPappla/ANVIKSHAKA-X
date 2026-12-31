@@ -614,67 +614,51 @@ async def resume_mission(
 
 # ======================== ENDPOINT 4: GET GRAPH STRUCTURE ========================
 
+# Static graph structure cache (computed once at module load)
+_STATIC_GRAPH_STRUCTURE = None
+
+def _build_static_graph_structure():
+    """Build static graph structure once at startup (zero DB calls)."""
+    # 7 nodes + 7 edges in the ANVIKSHAKA-X LangGraph workflow
+    nodes = [
+        {"id": "telemetry_node", "label": "Telemetry Node", "type": "agent"},
+        {"id": "planner_node", "label": "Planner Node", "type": "agent"},
+        {"id": "maintenance_node", "label": "Maintenance Node", "type": "agent"},
+        {"id": "risk_node", "label": "Risk Node", "type": "agent"},
+        {"id": "commander_approval", "label": "Commander Approval", "type": "agent"},
+        {"id": "optimizer_node", "label": "Optimizer Node", "type": "agent"},
+        {"id": "supervisor_node", "label": "Supervisor Node", "type": "agent"},
+    ]
+    
+    edges = [
+        {"source": "telemetry_node", "target": "planner_node", "label": ""},
+        {"source": "planner_node", "target": "maintenance_node", "label": ""},
+        {"source": "maintenance_node", "target": "risk_node", "label": ""},
+        {"source": "risk_node", "target": "commander_approval", "label": "conditional"},
+        {"source": "commander_approval", "target": "optimizer_node", "label": ""},
+        {"source": "optimizer_node", "target": "supervisor_node", "label": ""},
+        {"source": "supervisor_node", "target": "planner_node", "label": "conditional"},
+    ]
+    
+    return {"nodes": nodes, "edges": edges}
+
+# Initialize static structure at module load (runs once when FastAPI starts)
+_STATIC_GRAPH_STRUCTURE = _build_static_graph_structure()
+logger.info("[API:MissionV2] Static graph structure cached at startup")
+
+
 @router.get("/graph-structure", response_model=GraphStructureResponse)
 async def get_graph_structure():
     """
     Return the graph structure for visualization (React Flow).
     
     Educational Note:
-    This endpoint exports the graph topology as nodes and edges.
-    Frontend can use this with React Flow or D3.js to visualize
-    the multi-agent workflow interactively.
+    Returns static 7-node + 7-edge topology from memory (<1ms).
+    ZERO DB round-trips or graph compilation overhead!
     
-    LangGraph's compiled.get_graph() returns Graph objects where:
-    - nodes is a dict: {node_id: Node} where Node has .id, .name, .data attributes
-    - edges is a list: [Edge] where Edge has .source, .target, .conditional attributes
-    
-    We CANNOT use .get() on Node objects - must access attributes directly.
+    The actual workflow compilation with PostgreSQL checkpointer
+    still runs normally for /stream and /resume endpoints.
     """
-    logger.info("[API:MissionV2] Fetching graph structure")
-    
-    try:
-        workflow = get_compiled_workflow()
-        
-        # Get graph structure from LangGraph
-        graph_data = workflow.get_graph()
-        
-        # Extract nodes - filter out internal __start__/__end__ nodes
-        nodes_list = []
-        for node_id, node_obj in graph_data.nodes.items():
-            # LangGraph Node objects have .id attribute (not dict)
-            # Filter out internal routing nodes
-            if not node_id.startswith("__"):
-                # Create clean display label
-                label = node_id.replace("_", " ").title()
-                nodes_list.append({
-                    "id": node_id,
-                    "label": label,
-                    "type": "agent"  # all nodes are agent nodes in our workflow
-                })
-        
-        # Extract edges from graph
-        edges_list = []
-        for edge_obj in graph_data.edges:
-            # LangGraph Edge objects have .source, .target, .conditional attributes (not dict)
-            source = edge_obj.source
-            target = edge_obj.target
-            
-            # Filter out edges connected to internal nodes
-            if not source.startswith("__") and not target.startswith("__"):
-                edge_label = "conditional" if getattr(edge_obj, "conditional", False) else ""
-                edges_list.append({
-                    "source": source,
-                    "target": target,
-                    "label": edge_label
-                })
-        
-        logger.info(f"[API:MissionV2] Graph structure: {len(nodes_list)} nodes, {len(edges_list)} edges")
-        
-        return {
-            "nodes": nodes_list,
-            "edges": edges_list
-        }
-        
-    except Exception as e:
-        logger.error(f"[API:MissionV2] Error getting graph structure: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=f"Graph structure fetch failed: {str(e)}")
+    logger.info("[API:MissionV2] Returning cached static graph structure")
+    return _STATIC_GRAPH_STRUCTURE
+

@@ -280,6 +280,7 @@ async def chat(payload: ChatRequest, db: Session = Depends(get_db)):
         
         "STRICT RULES:\n"
         "- Answer conversationally and naturally—be articulate, helpful, and direct\n"
+        "- NEVER use LaTeX syntax such as $...$, \\ge, \\le, or \\approx. Always write plain readable symbols like >= 60, <= 25%, or ~30%\n"
         "- NEVER force theatrical uppercase military headers or dump unrelated fleet/mission numbers when the user asks a general, "
         "conversational, or coding question (e.g., 'explain binary search', 'how does React work', 'what is LangGraph')\n"
         "- Only cite live Neon mission/fleet/ML/SOP metrics when the question ACTUALLY involves ANVIKSHAKA-X operations "

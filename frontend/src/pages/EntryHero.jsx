@@ -7,25 +7,7 @@ import NumberTicker from '../components/ui/NumberTicker';
 import AnimatedBeam from '../components/ui/AnimatedBeam';
 import CommandPalette from '../components/ui/CommandPalette';
 import { ArrowRight } from 'lucide-react';
-
-// API helpers
-const getHealth = async () => {
-  const res = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/health`);
-  if (!res.ok) throw new Error('Health check failed');
-  return res.json();
-};
-
-const getDashboard = async () => {
-  const res = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/dashboard`);
-  if (!res.ok) throw new Error('Dashboard fetch failed');
-  return res.json();
-};
-
-const getDocuments = async () => {
-  const res = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/knowledge/documents`);
-  if (!res.ok) throw new Error('Documents fetch failed');
-  return res.json();
-};
+import { getHealth, getDashboard, getKnowledgeDocuments } from '../lib/api';
 
 export default function EntryHero() {
   const navigate = useNavigate();
@@ -76,7 +58,7 @@ export default function EntryHero() {
           
           if (attempt < maxRetries - 1 && isMounted) {
             await new Promise(resolve => {
-              const timeout = setTimeout(resolve, 3000);
+              const timeout = setTimeout(resolve, 2500);
               retryTimeouts.push(timeout);
             });
           }
@@ -93,14 +75,14 @@ export default function EntryHero() {
           setHealthLoading(false);
         }),
         fetchWithRetry(getDashboard, (data) => {
-          setDashboardStats({
+          setDashboardStats(prev => ({
+            ...prev,
             fleetAssets: data.total_assets || 0,
-            sopChunks: 0, // Will be overwritten by docs
             missionsLogged: data.total_missions || 0,
             avgBattery: Math.round(data.fleet_health_pct || 0),
-          });
+          }));
         }),
-        fetchWithRetry(getDocuments, (data) => {
+        fetchWithRetry(getKnowledgeDocuments, (data) => {
           const docList = Array.isArray(data) ? data : (data.documents || []);
           const totalChunks = docList.reduce((sum, doc) => sum + (doc.chunk_count || 0), 0);
           

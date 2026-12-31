@@ -106,12 +106,14 @@ async def run_maintenance(payload: MaintenanceRequest, db: Session = Depends(get
         for a in assets_db
     ]
 
-    logger.info("[Maintenance] Running maintenance agent...")
-    result = _maint_agent.run({"assets": asset_list})
+    logger.info(f"[Maintenance] Running maintenance agent (include_ai={payload.include_ai})...")
+    
+    # Run maintenance agent with include_ai flag
+    result = _maint_agent.run({"assets": asset_list, "include_ai": payload.include_ai})
     predictions = result["predictions"]
     logger.info(f"[Maintenance] Agent returned {len(predictions)} predictions")
 
-    # Persist predictions
+    # Persist predictions (batch commit for performance)
     response = []
     for pred, asset in zip(predictions, assets_db):
         mp = MaintenancePrediction(
@@ -121,11 +123,9 @@ async def run_maintenance(payload: MaintenanceRequest, db: Session = Depends(get
             recommended_action=pred["recommended_action"],
         )
         db.add(mp)
-        db.commit()
-        db.refresh(mp)
 
         response.append(MaintenancePredictionResponse(
-            id=mp.id,
+            id=0,  # Will be assigned after commit
             asset_id=asset.id,
             failure_probability=mp.failure_probability,
             risk_level=mp.risk_level,
@@ -133,6 +133,9 @@ async def run_maintenance(payload: MaintenanceRequest, db: Session = Depends(get
             asset_name=asset.name,
             asset_type=asset.asset_type,
         ))
+    
+    # Single batch commit instead of per-row commits
+    db.commit()
 
     logger.info(f"[Maintenance] Returning {len(response)} prediction responses")
     return response

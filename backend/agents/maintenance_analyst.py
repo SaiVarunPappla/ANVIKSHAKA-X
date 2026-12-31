@@ -26,8 +26,18 @@ class MaintenanceAnalystAgent(BaseAgent):
     def __init__(self):
         super().__init__()
 
-    def run(self, input_dict: Dict[str, Any], generate_narrative: bool = True) -> Dict[str, Any]:
+    def run(self, input_dict: Dict[str, Any]) -> Dict[str, Any]:
+        """
+        Run maintenance analysis with optional AI narrative.
+        
+        Args:
+            input_dict: {
+                "assets": List[dict],
+                "include_ai": bool (default True) - If False, skip Gemini narrative
+            }
+        """
         assets: List[dict] = input_dict.get("assets", [])
+        include_ai: bool = input_dict.get("include_ai", True)
         predictions = []
 
         for asset in assets:
@@ -48,8 +58,8 @@ class MaintenanceAnalystAgent(BaseAgent):
         critical_count = sum(1 for p in predictions if p["risk_level"] in ("critical", "high"))
         summary = f"Analysed {len(predictions)} asset(s). {critical_count} require immediate attention."
 
-        # LLM Enhancement (optional)
-        if generate_narrative:
+        # LLM Enhancement (optional - controlled by include_ai flag)
+        if include_ai and self.is_ai_available():
             system_prompt = "Defence maintenance AI. Analyze asset health and failure predictions. Technical tone. Max 80 words."
             pred_summary = [{"name": p["asset_name"], "failure_prob": p["failure_probability"], "risk_level": p["risk_level"]} for p in predictions]
             user_prompt = (

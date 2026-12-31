@@ -171,6 +171,7 @@ class RiskAnalysisResponse(BaseModel):
 class MaintenanceRequest(BaseModel):
 
    asset_ids: Optional[List[int]] = None  # None ⇒ predict for all assets
+   include_ai: bool = True  # If False, skip Gemini narrative (fast ML-only predictions)
 
 
 
